@@ -74,6 +74,7 @@ func TestProfileNSAPP264956(t *testing.T) {
 		{md("algorithmName", "Groth16"), Disallowed, "pairing-based"},
 		{md("algorithmFamily", "ECDSA", "ellipticCurve", "bn/bn254"), Disallowed, "other than P-384 or P-521"},
 		{md("algorithmFamily", "ECDSA", "ellipticCurve", "prime239v1"), Disallowed, "other than P-384 or P-521"},
+		{md("materialAlgorithm", "EC", "materialCurve", "P-384"), Approved, "other than P-384 or P-521"},
 		{md("algorithmFamily", "DH", "algorithmName", "DH24"), Disallowed, "IKE groups 22-24"},
 		{md("algorithmFamily", "DH", "algorithmName", "ffdhe2048"), Disallowed, "deprecated Diffie-Hellman groups"},
 		{md("algorithmFamily", "DH", "algorithmName", "ffdhe3072"), Approved, "minimum 3072-bit modulus"},
@@ -360,6 +361,10 @@ func TestAssetFromMetadata(t *testing.T) {
 		{md("algorithmFamily", "ECDSA", "algorithmName", "ECDSA-SHA384", "algorithmParameterSetIdentifier", "384"), Asset{Name: "ECDSA-SHA384"}},
 		{md("algorithmFamily", "ECDH", "algorithmName", "X25519", "algorithmParameterSetIdentifier", "255"), Asset{Name: "X25519", Curve: Curve{Name: "other/Curve25519"}}},
 		{md("algorithmFamily", "ECDSA", "algorithmName", "SHA256withECDSA", "ellipticCurve", "secp256r1"), Asset{Name: "SHA256withECDSA", Curve: Curve{Name: "nist/P-256"}}},
+		// A scanned key names its curve in materialCurve; ellipticCurve still wins.
+		{md("assetType", "related-crypto-material", "materialAlgorithm", "EC", "materialCurve", "P-384"), Asset{Curve: Curve{Name: "nist/P-384"}}},
+		{md("materialAlgorithm", "EC", "materialCurve", "prime239v1"), Asset{Curve: Curve{Name: "x962/prime239v1"}}},
+		{md("algorithmFamily", "ECDSA", "ellipticCurve", "nist/P-521", "materialCurve", "P-384"), Asset{Curve: Curve{Name: "nist/P-521"}}},
 		{md("algorithmFamily", "ML-KEM", "algorithmParameterSetIdentifier", "768"), Asset{Parameter: 768}},
 		{md("algorithmName", "ML-DSA-87"), Asset{Name: "ML-DSA-87", Parameter: 87}},
 		{md("algorithmName", "RSA-2048"), Asset{Name: "RSA-2048", Parameter: 2048, KeyBits: 2048}},

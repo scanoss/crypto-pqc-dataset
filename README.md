@@ -166,7 +166,7 @@ symmetric key sizes and hash sizes are not judged yet.
 
 `AssetFromMetadata` uses the family `Classify` gives, then reads:
 
-- **Curve:** `ellipticCurve`, then the algorithm names, through `ResolveCurve`. Never
+- **Curve:** `ellipticCurve`, then `materialCurve` (a key's curve), then the algorithm names, through `ResolveCurve`. Never
   `algorithmParameterSetIdentifier`, which is the hash size on `ECDSA-SHA384`.
 - **DH group:** the algorithm names, through `ResolveDHGroup`.
 - **Parameter:** the trailing number of a name of the same family (`ML-KEM-768`), then
