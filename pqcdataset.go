@@ -494,7 +494,9 @@ func isNumber(s string) bool {
 }
 
 // combine judges several algorithms used together: a classical public-key
-// algorithm beside a post-quantum one is a hybrid, otherwise the riskiest wins.
+// algorithm beside a post-quantum one is a hybrid, a curated hybrid beside
+// anything is that hybrid ("ECDSA-ssh-mldsa44-ed25519"), otherwise the
+// riskiest wins.
 // When a part is unknown and every known part is not applicable, the unknown
 // part may be the public-key algorithm, so the name stays unassessed.
 func combine(found []Family, unknown bool) (Family, bool) {
@@ -511,7 +513,7 @@ func combine(found []Family, unknown bool) (Family, bool) {
 		f, _, ok := Resolve(hybridFamily)
 		return f, ok
 	}
-	for _, status := range []Status{Vulnerable, Hybrid, Safe} {
+	for _, status := range []Status{Hybrid, Vulnerable, Safe} {
 		if f, ok := first(status); ok {
 			return f, true
 		}

@@ -33,6 +33,13 @@ The dataset version is the module tag (`vX.Y.Z`) and is exposed by `Version()`.
   resolves to `SecP384r1MLKEM1024`. All are `hybrid`, as before for the SSH
   names; the kex name was unassessed.
 
+### Changed
+
+- A compound name that contains a curated hybrid beside a classical
+  algorithm classifies as that hybrid (`ECDSA-ssh-mldsa44-ed25519` is
+  `Composite-ML-DSA`, `ECDHE-X25519MLKEM768` is `X25519MLKEM768`); it was
+  the classical family. No asset of the reference scan corpus changes.
+
 ## [1.4.0] - 2026-11-16
 
 ### Added

@@ -34,6 +34,9 @@ func TestHybridNamesHaveTheirRow(t *testing.T) {
 		"ssh-mldsa87-es384":               "Composite-ML-DSA",
 		"ssh-mldsa87-p384":                "Composite-ML-DSA",
 		"mlkem1024nistp384-sha384":        "SecP384r1MLKEM1024",
+		// A classical word glued to the name does not hide the hybrid.
+		"ECDSA-ssh-mldsa44-ed25519": "Composite-ML-DSA",
+		"ECDHE-X25519MLKEM768":      "X25519MLKEM768",
 	} {
 		f, ok := Classify(map[string]string{"algorithmName": name})
 		if !ok || f.Name != family || f.PQCStatus != Hybrid {
