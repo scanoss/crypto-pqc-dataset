@@ -135,7 +135,7 @@ profiles:
     title: "NIST IR 8547, Transition to Post-Quantum Cryptography Standards (October 2026)"
     citation: "https://doi.org/10.6028/NIST.IR.8547"
     citation_kind: primary
-    effective: 2026-10-27
+    effective: 2026-10-21
     rules:
       # Tables 2 and 4 cover 112 bits of classical security or more; below
       # that SP 800-131A already disallows, so this profile gives no verdict.
