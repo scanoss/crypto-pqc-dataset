@@ -198,22 +198,27 @@ profiles:
         outcome: approved
         clause: "Table 3: EdDSA generation and verification at 128 bits or more acceptable (EdDSA was never approved below 128 bits)"
       - families: [ECDSA, EC]
-        curves: [nist/P-256, nist/P-384, nist/P-521, nist/K-283, nist/K-409, nist/K-571, nist/B-283, nist/B-409, nist/B-571,
+        curves: [nist/P-256, nist/P-384, nist/P-521, nist/K-283, nist/K-409, nist/K-571, nist/B-283, nist/B-409, nist/B-571, secg/secp256k1,
                  brainpool/brainpoolP256r1, brainpool/brainpoolP256t1, brainpool/brainpoolP320r1, brainpool/brainpoolP320t1,
                  brainpool/brainpoolP384r1, brainpool/brainpoolP384t1, brainpool/brainpoolP512r1, brainpool/brainpoolP512t1]
         outcome: approved
-        clause: "Table 3: ECDSA generation at 128 bits or more (len(n) >= 256) acceptable, on SP 800-186 curves or FIPS 140 IG Annex C.A curves"
+        clause: "Table 3: ECDSA generation at 128 bits or more (len(n) >= 256) acceptable, on SP 800-186 curves (Sec. 6 lists secp256k1 among them) or FIPS 140 IG Annex C.A curves"
       - families: [ECDH, MQV]
         curves: [nist/P-256, nist/P-384, nist/P-521, nist/K-283, nist/K-409, nist/K-571, nist/B-283, nist/B-409, nist/B-571, secg/secp256k1,
                  brainpool/brainpoolP256r1, brainpool/brainpoolP256t1, brainpool/brainpoolP320r1, brainpool/brainpoolP320t1,
                  brainpool/brainpoolP384r1, brainpool/brainpoolP384t1, brainpool/brainpoolP512r1, brainpool/brainpoolP512t1]
         outcome: approved
         clause: "Table 5 (Sec. 6): SP 800-56A elliptic-curve DH and MQV at 128 bits or more acceptable on the listed curves"
-      - families: [ECDSA, EC, ECDH, MQV]
+      - families: [ECDSA, EC]
+        curves: [nist/P-224, nist/K-233, nist/B-233, brainpool/brainpoolP224r1, brainpool/brainpoolP224t1]
+        outcome: deprecated
+        deprecated_after: 2030-12-31
+        clause: "Table 3: ECDSA generation at 112 to 128 bits (224 <= len(n) < 256) acceptable through 2030, deprecated after 2030"
+      - families: [ECDH, MQV]
         curves: [nist/P-224, brainpool/brainpoolP224r1, brainpool/brainpoolP224t1]
         outcome: deprecated
         deprecated_after: 2030-12-31
-        clause: "Tables 3 and 5: 112-bit curves (P-224, brainpoolP224) acceptable through 2030, deprecated after 2030"
+        clause: "Table 5 (Sec. 6): 112-bit curves (P-224, brainpoolP224r1/t1) acceptable through 2030, deprecated after 2030"
       - families: [ECDSA, EC, ECDH]
         outcome: disallowed
         clause: "Tables 3 and 5: below 112 bits, or a curve outside SP 800-186 and FIPS 140 IG Annex C.A, is disallowed for generation and initiation"
