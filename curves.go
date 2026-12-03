@@ -136,13 +136,27 @@ func validDHGroup(g DHGroup) error {
 // compound algorithm name such as "ECDSA-P-256-SHA-256", "ECDH-X25519",
 // "Curve25519-XSalsa20-Poly1305" or "X25519MLKEM768". It reads only names:
 // a caller must never pass algorithmParameterSetIdentifier, which on
-// "ECDSA-SHA384" is the hash size.
+// "ECDSA-SHA384" is the hash size. A compound name whose algorithm has no
+// curve, such as "RSA-P-384", gives none.
 func ResolveCurve(spelling string) (Curve, bool) {
-	c, ok := mustLoad().curves.lookup(spelling)
+	curves := mustLoad().curves
+	if i, ok := curves.index[normalize(spelling)]; ok {
+		return curves.rows[i].clone(), true
+	}
+	if f, ok := Classify(map[string]string{"algorithmName": spelling}); ok && !mayHaveCurve(f) {
+		return Curve{}, false
+	}
+	c, ok := curves.lookup(spelling)
 	if !ok {
 		return Curve{}, false
 	}
 	return c.clone(), true
+}
+
+// mayHaveCurve reports whether a family can name an elliptic curve: a
+// symmetric algorithm, a pure post-quantum one or a finite-field one cannot.
+func mayHaveCurve(f Family) bool {
+	return f.PQCStatus != NotApplicable && f.PQCStatus != Safe && !modulusFamilies[f.Name]
 }
 
 // ResolveDHGroup maps a finite-field group spelling ("ffdhe2048", "MODP-3072",

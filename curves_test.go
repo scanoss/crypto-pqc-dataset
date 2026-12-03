@@ -103,6 +103,7 @@ func TestResolveCurveNeverReadsAHashAsACurve(t *testing.T) {
 	for _, name := range []string{
 		"ECDSA-SHA384", "ECDSA-SHA256", "ECDSA-SHA512", "SHA384withECDSA", "SHA256withECDSA",
 		"ECDSA", "ECDH", "ECDH-cofactor", "ECDSA-deterministic", "ECDH-ES-AES-KW-256",
+		"RSA-P-384", "DSA-P-256", "DH-P-256", "ElGamal-P-256",
 		"384", "256", "SHA-384", "SHA3-384", "HMAC-SHA384", "RSA-3072", "AES-256-GCM", "SM2DSA-SM3",
 	} {
 		if c, ok := ResolveCurve(name); ok {
