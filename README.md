@@ -22,6 +22,10 @@ For each algorithm family it records:
 | `not_applicable` | Symmetric ciphers, hashes, MACs and KDFs: Grover's algorithm weakens them but breaks nothing outright. | AES, SHA-2, HMAC |
 | `unassessed` | Returned for an algorithm the dataset does not recognize. Never stored in the data. | |
 
+It also names elliptic curves and finite-field Diffie-Hellman groups, and carries classification
+profiles: one per published list of approved and weak cryptography (NSA, NIST), so a finding gets a
+verdict from each list as well as its PQC status. See [Classification profiles](#classification-profiles).
+
 Severity, policy and remediation are out of scope: the dataset states facts, and each consumer
 decides what they mean for its users.
 
@@ -68,6 +72,12 @@ fmt.Println(pqcdataset.Version())
 | `Version()` | The dataset version, to store next to each verdict. |
 | `Family.Deadline(source)` | The family's deadline from one source (`SourceNISTIR8547`, `SourceCNSA2`). |
 | `Family.EarliestDeadline()` | The earliest year any source sets for the family: the worst case. |
+| `ResolveCurve(spelling)` | Maps a curve spelling, alone or inside a compound name, to its registry row. |
+| `ResolveDHGroup(spelling)` | Maps a finite-field group spelling to its registry row and modulus size. |
+| `Curves()`, `DHGroups()` | Every named curve and group. |
+| `AssetFromMetadata(metadata)` | Builds the `Asset` that `Assess` judges: family, curve, group, parameter set, key size. |
+| `Assess(asset)` | One `Verdict` per profile that covers the asset's family. |
+| `Profiles()` | Every classification profile, with its issuer, title, citation and effective date. |
 
 The package reference is on [pkg.go.dev](https://pkg.go.dev/github.com/scanoss/crypto-pqc-dataset).
 
@@ -115,6 +125,136 @@ A finding stays `unassessed` when its algorithm is only known at runtime (a name
 configuration, a key in a hardware module) or the dataset does not curate it yet. HPKE is
 `unassessed` on purpose: its status depends on the KEM it uses.
 
+## Classification profiles
+
+```go
+asset, ok := pqcdataset.AssetFromMetadata(map[string]string{
+	"algorithmFamily": "ECDSA", "algorithmName": "ECDSA-P-256-SHA-256",
+})
+for _, v := range pqcdataset.Assess(asset) {
+	fmt.Println(v.Profile, v.Outcome, v.Clause)
+	// nsa-pp-26-4956 disallowed Action 1: flag elliptic curves other than P-384 or P-521 ...
+	// cnsa-2.0 deprecated ...
+	// cnsa-1.0 disallowed ...
+	// nist-ir-8547 deprecated Table 2: ECDSA, deprecated after 2030, disallowed after 2035
+	// nist-sp800-131a-r3 approved Table 3: ECDSA generation at 128 bits or more ...
+}
+```
+
+A profile encodes one published list. Its verdict on an asset is one of:
+
+| Outcome | Meaning |
+|---|---|
+| `approved` | The list approves it. |
+| `deprecated` | The list deprecates it after `DeprecatedAfter`, or disallows it after `DisallowedAfter`; a zero date is a milestone the list does not set. |
+| `disallowed` | The list disallows it, or flags it as not approved. |
+| `unverified` | The list's decision depends on a fact the finding does not carry, listed in `Missing`: `curve`, `dh_group`, `parameter` or `key_bits`, or a fact a scan never sees, `operation` (key agreement or signature) or `use_case` (the deployment's protocol or interoperability needs), or `identity` when the finding's own fields do not state one algorithm with one consistent set of facts (see "The approval gate"). An ECDSA finding with no curve is unverified under NSA PP-26-4956, never approved. |
+
+A profile gives no verdict on a family none of its rules names; CNSA 1.0, for example, says nothing
+about ML-KEM. The profiles cover public-key algorithms, plus TDEA and SHA-1 in SP 800-131A;
+symmetric key sizes and hash sizes are not judged yet.
+
+| Profile | Source |
+|---|---|
+| `nsa-pp-26-4956` | NSA, *Immediate Actions to Push Toward Post-Quantum*, PP-26-4956 (December 2026): the Action 1 inventory list, Actions 2 and 3, and the Appendix tables. |
+| `cnsa-2.0` | CNSS Policy 15 (March 2025), as reproduced in PP-26-4956 Appendix Table I, with the PP-22-1338 timing. The citation is secondary: cnss.gov was not reachable. |
+| `cnsa-1.0` | CNSS Policy 15 (October 2016), as reproduced in PP-26-4956 Appendix Table II. Secondary citation, as for `cnsa-2.0`. |
+| `nist-ir-8547` | NIST IR 8547 (October 2026), Tables 2 to 5: for keys of 112 bits or more, the same quantum schedule `pqc_status` deadlines carry. Hybrids are approved only where Sec. 3.2.1 allows them today (an SP 800-56A ECDH half). |
+| `nist-sp800-131a-r3` | NIST SP 800-131A Rev. 3 initial public draft (October 2024): the classical transitions. |
+
+### Facts an asset carries
+
+`AssetFromMetadata` uses the family `Classify` gives. It reads facts only from the asset's own
+fields: `algorithmFamily`, `materialAlgorithm`, `algorithmName`, `ellipticCurve`, `materialCurve`,
+`curve`, `keyLength`, `materialSize` and, for a post-quantum family, `algorithmParameterSetIdentifier`.
+`certificateAlgorithm` and `signatureAlgorithm` name other assets and never give this one a curve
+or a size. It gathers every fact from every own field first, and a fact is known only when all of
+them agree; any disagreement leaves it unknown, and a verdict that needs it is `unverified`.
+
+- **Curve:** each curve field must be one curve's spelling (`P-384`, `secp384r1`, `nist/P-384`).
+  Each name states the curves it spells (`ECDSA-P-384`). A hybrid's row curve counts only when the
+  asset is that hybrid: `SecP384r1MLKEM1024` states P-384, but its curve is no fact about an ECDSA
+  key. `ECDSA` with `ellipticCurve: P-384` and `materialCurve: P-256`, `X25519` with
+  `ellipticCurve: P-384`, and `ECDSA-P-256-P-384` all have no curve. Never
+  `algorithmParameterSetIdentifier`, which is the hash size on `ECDSA-SHA384`.
+- **DH group and key size:** `keyLength`, `materialSize` and, on DH only, the groups the names
+  spell. `RSA-ffdhe4096` has no key size; `ffdhe2048-ffdhe4096` has neither group nor size. A
+  number in the name never gives the size (the 256 in `RSA-OAEP-256` is the hash), but one that
+  differs from the size fields leaves it unknown: `RSA-2048` with `keyLength: 4096`.
+- **Parameter:** the trailing number of a name of the same family (`ML-KEM-768`), and
+  `algorithmParameterSetIdentifier` for a post-quantum family. A name that gives another
+  post-quantum family a parameter (`ML-DSA-87` beside ML-KEM) leaves it unknown.
+
+### Names that hold several algorithms
+
+An SSH or TLS list (`ecdh-sha2-nistp384,mlkem768x25519-sha256`, split on `,`, `;` and `:`), a
+hybrid beside another algorithm (`ECDSA-P521-X25519MLKEM768`) and an own field that names another
+family (`algorithmFamily: ECDSA` with `materialAlgorithm: SecP384r1MLKEM1024`) give the asset
+`Parts`, each judged on its own name with the asset's curve and size fields. Each profile gives the
+least favorable verdict across the asset and its parts, ranked `disallowed`, `unverified`,
+`deprecated`, `approved`, the earlier date first. A profile approves only when it approves every
+part; one that approves some and does not judge another, as CNSA 1.0 and ML-KEM, gives no verdict.
+A part that names no known algorithm (`ext-info-c`) or only a hash or a cipher is not judged. Two
+names that refine one algorithm are not parts: `ML-KEM` beside its hybrid, or a bare curve beside
+ECDH or ECDSA.
+
+The asset itself is judged too, so a list whose entries are each approved but name different curves
+(`ecdh-sha2-nistp384,ecdh-sha2-nistp521`) is `unverified`: the list as a whole states two curves.
+
+### The approval gate
+
+An approval of an asset built by `AssetFromMetadata` stands only when its own fields, read
+closed-world, state one algorithm and one consistent set of facts. The fields read are
+`algorithmFamily`, `materialAlgorithm`, `algorithmName`, `classicalAlgorithm`, `ellipticCurve`,
+`materialCurve`, `curve`, `keyLength`, `materialSize` and `algorithmParameterSetIdentifier`. A name
+is split into words on every character that is not a letter or a digit (any punctuation, a
+non-breaking space, a dash, a fullwidth comma) and on `with`, and each run of words must spell a
+family, a curve, a DH group or a cipher mode. The approval becomes `unverified`, missing `identity`,
+when:
+
+- a word spells nothing (`ecdh-sha2-nistp384,ext-info-c`, `ssh-ed25519`), or a name holds a
+  character no reader sees: a combining mark, a zero-width space, a soft hyphen, a control character;
+- a hash or a cipher word carries a number (`SHA2-1024`, `AES-768`, `KMAC-521`): read as one, the
+  number would state no fact, so it is no spelling. A hash's own name (`SHA384`, `SHA3-256`) is one;
+- a number is two words read together (`RSA-30-72`, `ML-KEM-512-1024`) unless the dataset spells it
+  that way (`DH-2048-224`), or a post-quantum number is none of the family's parameter sets
+  (`ML-KEM-10241`, `ML-DSA-5`, `keyLength: 384` on ML-KEM);
+- the fields name two public-key algorithms (`ECDSA-P-384-RSA-1024`, `ML-DSA-87-SLH-DSA`,
+  `ecdh-sha2-nistp256|ecdh-sha2-nistp384` with its two curves, `ECDH-P-384` beside
+  `materialAlgorithm: ffdhe2048`, the dataset's own `RSA/ECDSA` alias, or a TLS suite with RSA
+  authentication). A bare curve or EC key beside ECDSA, ECDH or MQV (the families the profiles judge
+  by curve) or beside a hybrid with one curve, a hybrid's own halves beside it, and hashes and
+  ciphers are no second algorithm. Beside anything else, such as EdDSA, ECIES or Paillier, EC is a
+  second algorithm;
+- `classicalAlgorithm` names a post-quantum algorithm or a hybrid (`Kyber` or `ML-KEM-1024` beside
+  `SecP384r1MLKEM1024`);
+- they state two curves, including the curve of an IKE group number (`DH19-P384`: group 19 is P-256);
+- a size disagrees with the curve's `bits` (`ellipticCurve: P-384` with `keyLength: 256`), with
+  the parameter set (`ML-KEM-1024` with `keyLength: 512`) or with another size, or a curve sits
+  beside a finite-field or post-quantum key (`DH16-P-256`);
+- `keyLength` or `materialSize` is not a bare positive integer (`1024 `, `1024bits`, `1,024`,
+  `0x400`), or `algorithmParameterSetIdentifier` is neither that nor one curve;
+- the facts read this way are not the ones the asset carries.
+
+The gate never gives another verdict and never adds an approval. Every other verdict comes from the
+rules above.
+
+### Changing a list
+
+Edit [`profiles.yaml`](profiles.yaml) and add rows to that profile's table in `profiles_test.go`;
+no Go code changes. Each profile has an `id`, `issuer`, `title`, an https `citation`, a
+`citation_kind` (`primary` when it cites the issuing document, `secondary` otherwise), an
+`effective` date and ordered `rules`. A rule names `families` (family names, not aliases) or
+`statuses` (`vulnerable`, `safe`, ...), may add conditions on `curves`, `dh_groups`, `parameters`
+and `min_key_bits`, and gives an `outcome` (`approved`, `deprecated` with `deprecated_after` or
+`disallowed_after`, `disallowed`, or `unverified` with the `missing` facts the source decides by)
+and the `clause` of the source it encodes.
+
+The first rule whose family and conditions match decides. When a rule names the asset's family but
+a condition needs a fact the asset lacks, the verdict is `unverified`, so an approval placed before a
+catch-all can never fire on missing data. Loading fails on an unknown key, an unknown family, curve
+or group, a misplaced date, and a rule an earlier unconditional rule always decides first.
+
 ## Data
 
 The data lives in [`dataset.yaml`](dataset.yaml) and is embedded at build time.
@@ -130,6 +270,12 @@ The data lives in [`dataset.yaml`](dataset.yaml) and is embedded at build time.
 | `families[].takes_parameter` | Whether a trailing number is a parameter, such as a key size. |
 | `families[].deadlines` | Keys of `deadlines` entries, at most one per source; a family gets only the schedules its source states for it. |
 | `families[].kind` | Vulnerable families only: `signature`, `key-agreement` or `dual`, what the family is used for. The migration path falls back to it when a finding does not say its operation. |
+| `families[].curve` | Hybrids only: the registry curve of the classical half, such as `nist/P-384` on `SecP384r1MLKEM1024`. A hybrid's spelling is never a curve alias. |
+| `curves[].name` | The CycloneDX 1.7 `ellipticCurve` spelling, such as `nist/P-256`. |
+| `curves[].class` | `weierstrass`, `montgomery`, `edwards`, or `pairing-friendly` for a curve built for pairings. |
+| `curves[].bits` | The key size: a `keyLength` or `materialSize` beside the curve must state it for an approval to stand. |
+| `curves[].aliases` | Other spellings: SECG, X9.62, SSH, JOSE and library names. |
+| `dh_groups[]` | A finite-field group: `name`, modulus `bits`, defining `source` and `aliases`. |
 
 A spelling may belong to one family only; loading fails otherwise. Tests require every CycloneDX 1.7
 `algorithmFamily` value except HPKE to resolve, so any other family a CycloneDX producer can emit is

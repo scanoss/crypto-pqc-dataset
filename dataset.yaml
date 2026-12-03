@@ -140,7 +140,7 @@ families:
   - name: "ML-DSA"
     pqc_status: safe
     takes_parameter: true
-    aliases: ["DILITHIUM"]
+    aliases: ["DILITHIUM", "HashML-DSA"]
   - name: "ML-KEM"
     pqc_status: safe
     takes_parameter: true
@@ -180,7 +180,7 @@ families:
   - name: "SLH-DSA"
     pqc_status: safe
     takes_parameter: true
-    aliases: ["SLHDSASHA2128F", "SLHDSASHA2128S", "SLHDSASHA2192F", "SLHDSASHA2192S", "SLHDSASHA2256F", "SLHDSASHA2256S", "SLHDSASHAKE128F", "SLHDSASHAKE128S", "SLHDSASHAKE192F", "SLHDSASHAKE192S", "SLHDSASHAKE256F", "SLHDSASHAKE256S", "SPHINCS", "SPHINCSPLUS"]
+    aliases: ["HashSLH-DSA", "SLHDSASHA2128F", "SLHDSASHA2128S", "SLHDSASHA2192F", "SLHDSASHA2192S", "SLHDSASHA2256F", "SLHDSASHA2256S", "SLHDSASHAKE128F", "SLHDSASHAKE128S", "SLHDSASHAKE192F", "SLHDSASHAKE192S", "SLHDSASHAKE256F", "SLHDSASHAKE256S", "SPHINCS", "SPHINCSPLUS"]
   - name: "SM2"
     pqc_status: vulnerable
     kind: dual
@@ -252,12 +252,16 @@ families:
     aliases: ["sntrup761x25519", "sntrup761x25519-sha512"]
   - name: "X25519MLKEM768"
     pqc_status: hybrid
+    curve: other/Curve25519
     aliases: ["mlkem768x25519", "mlkem768x25519-sha256", "X25519Kyber768", "X25519Kyber768Draft00"]
   - name: "SecP256r1MLKEM768"
     pqc_status: hybrid
-    aliases: ["SecP256r1Kyber768"]
+    curve: nist/P-256
+    aliases: ["SecP256r1Kyber768", "mlkem768nistp256-sha256"]
   - name: "SecP384r1MLKEM1024"
     pqc_status: hybrid
+    curve: nist/P-384
+    aliases: ["mlkem1024nistp384-sha384"]
   - name: "Ascon"
     pqc_status: not_applicable
   - name: "BLAKE3"
@@ -345,6 +349,7 @@ families:
     aliases: ["KitchenSink-ML-KEM-768-X25519", "ML-KEM-1024-P384", "ML-KEM-768-P256", "QSF-ML-KEM-1024-P384", "QSF-ML-KEM-768-P256"]
   - name: "Composite-ML-DSA"
     pqc_status: hybrid
+    aliases: ["ssh-mldsa44-ed25519", "ssh-mldsa44-ed25519@openssh.com", "ssh-mldsa44-es256", "ssh-mldsa65-ed25519", "ssh-mldsa65-es256", "ssh-mldsa87-ed448", "ssh-mldsa87-es384", "ssh-mldsa87-p384"]
   # every CycloneDX 1.7 algorithmFamily value resolves.
   - name: "X3DH"
     pqc_status: vulnerable
@@ -389,3 +394,221 @@ families:
     pqc_status: not_applicable
   - name: "yescrypt"
     pqc_status: not_applicable
+# Named elliptic curves. name is the CycloneDX 1.7 ellipticCurve spelling;
+# class is the curve's form, or pairing-friendly for a curve built for
+# pairings (whatever its form), since that is what a policy asks about.
+# bits is the key size a keyLength or materialSize beside the curve must
+# state. ResolveCurve also finds an alias that is a whole part of a compound
+# algorithm name, never inside a hybrid's spelling: a hybrid names its
+# classical curve with curve: on its family row.
+curves:
+  - name: "nist/P-192"
+    class: weierstrass
+    bits: 192
+    aliases: ["P-192", "secp192r1", "prime192v1", "nistp192"]
+  - name: "nist/P-224"
+    class: weierstrass
+    bits: 224
+    aliases: ["P-224", "secp224r1", "nistp224", "ansip224r1"]
+  - name: "nist/P-256"
+    class: weierstrass
+    bits: 256
+    aliases: ["P-256", "secp256r1", "prime256v1", "nistp256", "ansip256r1", "ES256"]
+  - name: "nist/P-384"
+    class: weierstrass
+    bits: 384
+    aliases: ["P-384", "secp384r1", "nistp384", "ansip384r1", "ES384"]
+  - name: "nist/P-521"
+    class: weierstrass
+    bits: 521
+    aliases: ["P-521", "secp521r1", "nistp521", "ansip521r1", "ES512"]
+  - name: "x962/prime192v2"
+    class: weierstrass
+    bits: 192
+    aliases: ["prime192v2"]
+  - name: "x962/prime192v3"
+    class: weierstrass
+    bits: 192
+    aliases: ["prime192v3"]
+  - name: "x962/prime239v1"
+    class: weierstrass
+    bits: 239
+    aliases: ["prime239v1"]
+  - name: "x962/prime239v2"
+    class: weierstrass
+    bits: 239
+    aliases: ["prime239v2"]
+  - name: "x962/prime239v3"
+    class: weierstrass
+    bits: 239
+    aliases: ["prime239v3"]
+  - name: "nist/K-233"
+    class: weierstrass
+    bits: 233
+    aliases: ["K-233", "sect233k1"]
+  - name: "nist/K-283"
+    class: weierstrass
+    bits: 283
+    aliases: ["K-283", "sect283k1"]
+  - name: "nist/K-409"
+    class: weierstrass
+    bits: 409
+    aliases: ["K-409", "sect409k1"]
+  - name: "nist/K-571"
+    class: weierstrass
+    bits: 571
+    aliases: ["K-571", "sect571k1"]
+  - name: "nist/B-233"
+    class: weierstrass
+    bits: 233
+    aliases: ["B-233", "sect233r1"]
+  - name: "nist/B-283"
+    class: weierstrass
+    bits: 283
+    aliases: ["B-283", "sect283r1"]
+  - name: "nist/B-409"
+    class: weierstrass
+    bits: 409
+    aliases: ["B-409", "sect409r1"]
+  - name: "nist/B-571"
+    class: weierstrass
+    bits: 571
+    aliases: ["B-571", "sect571r1"]
+  - name: "secg/secp256k1"
+    class: weierstrass
+    bits: 256
+    aliases: ["secp256k1", "ansip256k1", "ES256K", "P-256K", "ECC_SECG_P256K1"]
+  - name: "brainpool/brainpoolP224r1"
+    class: weierstrass
+    bits: 224
+    aliases: ["brainpoolP224r1"]
+  - name: "brainpool/brainpoolP224t1"
+    class: weierstrass
+    bits: 224
+    aliases: ["brainpoolP224t1"]
+  - name: "brainpool/brainpoolP256r1"
+    class: weierstrass
+    bits: 256
+    aliases: ["brainpoolP256r1", "brainpoolP256r1tls13"]
+  - name: "brainpool/brainpoolP256t1"
+    class: weierstrass
+    bits: 256
+    aliases: ["brainpoolP256t1"]
+  - name: "brainpool/brainpoolP320r1"
+    class: weierstrass
+    bits: 320
+    aliases: ["brainpoolP320r1"]
+  - name: "brainpool/brainpoolP320t1"
+    class: weierstrass
+    bits: 320
+    aliases: ["brainpoolP320t1"]
+  - name: "brainpool/brainpoolP384r1"
+    class: weierstrass
+    bits: 384
+    aliases: ["brainpoolP384r1", "brainpoolP384r1tls13"]
+  - name: "brainpool/brainpoolP384t1"
+    class: weierstrass
+    bits: 384
+    aliases: ["brainpoolP384t1"]
+  - name: "brainpool/brainpoolP512r1"
+    class: weierstrass
+    bits: 512
+    aliases: ["brainpoolP512r1", "brainpoolP512r1tls13"]
+  - name: "brainpool/brainpoolP512t1"
+    class: weierstrass
+    bits: 512
+    aliases: ["brainpoolP512t1"]
+  - name: "oscaa/SM2"
+    class: weierstrass
+    bits: 256
+    aliases: ["SM2", "curveSM2", "sm2p256v1"]
+  - name: "other/Curve25519"
+    class: montgomery
+    bits: 256
+    aliases: ["Curve25519", "X25519", "crypto_box", "crypto_box-XSalsa20Poly1305", "crypto_box-XChaCha20Poly1305"]
+  - name: "other/Curve448"
+    class: montgomery
+    bits: 448
+    aliases: ["Curve448", "X448"]
+  - name: "other/Ed25519"
+    class: edwards
+    bits: 256
+    aliases: ["Ed25519", "Edwards25519", "Ed25519ph", "Ed25519ctx", "crypto_sign"]
+  - name: "other/Ed448"
+    class: edwards
+    bits: 448
+    aliases: ["Ed448", "Edwards448", "Ed448ph", "Ed448-Goldilocks"]
+  - name: "bls/BLS12-381"
+    class: pairing-friendly
+    bits: 381
+    aliases: ["BLS12-381", "bls12_381"]
+  - name: "bls/BLS12-377"
+    class: pairing-friendly
+    bits: 377
+    aliases: ["BLS12-377"]
+  - name: "bn/bn254"
+    class: pairing-friendly
+    bits: 254
+    aliases: ["BN254", "alt_bn128", "bn128"]
+# Finite-field Diffie-Hellman groups. bits is the modulus size. Bare
+# "groupN" is not an alias: SSH's diffie-hellman-group1 is IKE group 2.
+dh_groups:
+  - name: "modp768"
+    bits: 768
+    source: "RFC 2409 Sec. 6.1 (IKE group 1)"
+    aliases: ["DH1", "Oakley Group 1", "modp_768"]
+  - name: "modp1024"
+    bits: 1024
+    source: "RFC 2409 Sec. 6.2 (IKE group 2)"
+    aliases: ["DH2", "Oakley Group 2", "modp_1024", "diffie-hellman-group1-sha1"]
+  - name: "modp1536"
+    bits: 1536
+    source: "RFC 3526 Sec. 2 (IKE group 5)"
+    aliases: ["DH5", "modp_1536"]
+  - name: "modp2048"
+    bits: 2048
+    source: "RFC 3526 Sec. 3 (IKE group 14)"
+    aliases: ["DH14", "modp_2048", "diffie-hellman-group14-sha1", "diffie-hellman-group14-sha256"]
+  - name: "modp3072"
+    bits: 3072
+    source: "RFC 3526 Sec. 4 (IKE group 15)"
+    aliases: ["DH15", "modp_3072"]
+  - name: "modp4096"
+    bits: 4096
+    source: "RFC 3526 Sec. 5 (IKE group 16)"
+    aliases: ["DH16", "modp_4096", "diffie-hellman-group16-sha512"]
+  - name: "modp6144"
+    bits: 6144
+    source: "RFC 3526 Sec. 6 (IKE group 17)"
+    aliases: ["DH17", "modp_6144"]
+  - name: "modp8192"
+    bits: 8192
+    source: "RFC 3526 Sec. 7 (IKE group 18)"
+    aliases: ["DH18", "modp_8192", "diffie-hellman-group18-sha512"]
+  - name: "ffdhe2048"
+    bits: 2048
+    source: "RFC 7919 Appendix A.1"
+  - name: "ffdhe3072"
+    bits: 3072
+    source: "RFC 7919 Appendix A.2"
+  - name: "ffdhe4096"
+    bits: 4096
+    source: "RFC 7919 Appendix A.3"
+  - name: "ffdhe6144"
+    bits: 6144
+    source: "RFC 7919 Appendix A.4"
+  - name: "ffdhe8192"
+    bits: 8192
+    source: "RFC 7919 Appendix A.5"
+  - name: "rfc5114-1024-160"
+    bits: 1024
+    source: "RFC 5114 Sec. 2.1 (IKE group 22)"
+    aliases: ["DH22", "dh_1024_160"]
+  - name: "rfc5114-2048-224"
+    bits: 2048
+    source: "RFC 5114 Sec. 2.2 (IKE group 23)"
+    aliases: ["DH23", "dh_2048_224"]
+  - name: "rfc5114-2048-256"
+    bits: 2048
+    source: "RFC 5114 Sec. 2.3 (IKE group 24)"
+    aliases: ["DH24", "dh_2048_256"]

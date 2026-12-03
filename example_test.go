@@ -78,3 +78,25 @@ func ExamplePriority_Compare() {
 	// P1 redesign
 	// P3 upgrade
 }
+
+func ExampleAssess() {
+	asset, ok := pqcdataset.AssetFromMetadata(map[string]string{"algorithmFamily": "ECDSA", "algorithmName": "ECDSA-P-256-SHA-256"})
+	if !ok {
+		return
+	}
+	fmt.Println(asset.Curve.Name)
+	for _, v := range pqcdataset.Assess(asset) {
+		fmt.Println(v.Profile, v.Outcome)
+	}
+	unknown, _ := pqcdataset.AssetFromMetadata(map[string]string{"algorithmFamily": "ECDSA"})
+	v := pqcdataset.Assess(unknown)[0]
+	fmt.Println(v.Profile, v.Outcome, v.Missing)
+	// Output:
+	// nist/P-256
+	// nsa-pp-26-4956 disallowed
+	// cnsa-2.0 deprecated
+	// cnsa-1.0 disallowed
+	// nist-ir-8547 deprecated
+	// nist-sp800-131a-r3 approved
+	// nsa-pp-26-4956 unverified [curve]
+}

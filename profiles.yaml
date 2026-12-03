@@ -1,0 +1,284 @@
+# Copyright (c) 2026 SCANOSS
+# SPDX-License-Identifier: MIT
+#
+# Classification profiles: one published list of approved and weak
+# cryptography each. A profile's rules run in order and the first one that
+# matches decides; a rule that needs a fact the asset lacks (its curve, DH
+# group, parameter set or key size) makes the verdict unverified, so a later
+# rule never approves on missing data. A rule may itself give unverified,
+# naming in missing the facts the source decides by that a scan cannot see
+# (operation, use_case). A profile gives no verdict on a family
+# none of its rules names. The format is described in README.md.
+profiles:
+  - id: nsa-pp-26-4956
+    issuer: "NSA"
+    title: "Immediate Actions to Push Toward Post-Quantum (Cybersecurity Advisory PP-26-4956, Ver 1.0)"
+    citation: "https://media.defense.gov/2026/Dec/01/2004039413/-1/-1/0/CSA_Immediate_Actions_Push_Toward_PQC.PDF"
+    citation_kind: primary
+    effective: 2026-12-01
+    rules:
+      - families: [Pairing, BLS, zkSNARK]
+        outcome: disallowed
+        clause: "Action 1: flag algorithms not approved in CNSA 2.0 or CNSA 1.0, e.g. pairing-based cryptography"
+      - families: [ECDSA, ECDH]
+        curves: [nist/P-384, nist/P-521]
+        outcome: approved
+        clause: "Action 1: flag elliptic curves other than P-384 or P-521 for ECDH or ECDSA"
+      - families: [EC]
+        curves: [nist/P-384, nist/P-521]
+        outcome: unverified
+        missing: [operation]
+        clause: "Action 1: P-384 and P-521 pass for ECDH or ECDSA; this key does not say which use it has"
+      - families: [ECIES]
+        outcome: disallowed
+        clause: "Action 1: flag algorithms not approved in CNSA 2.0 or CNSA 1.0 (Appendix Table II lists ECDH and ECDSA, not ECIES)"
+      - families: [ECDSA, ECDH, EC, secp256k1, Brainpool, SM2, Schnorr, GOST R 34.10]
+        outcome: disallowed
+        clause: "Action 1: flag elliptic curves other than P-384 or P-521 for ECDH or ECDSA"
+      - families: [EdDSA]
+        outcome: disallowed
+        clause: "Action 1: flag EdDSA"
+      - families: [DSA]
+        outcome: disallowed
+        clause: "Action 1: flag DSA"
+      - families: [DH]
+        min_key_bits: 3072
+        outcome: approved
+        clause: "Appendix Table II (CNSA 1.0): Diffie-Hellman, minimum 3072-bit modulus"
+      - families: [DH]
+        outcome: disallowed
+        clause: "Action 1: flag deprecated Diffie-Hellman groups; Action 2: remove deprecated DH options (e.g., IKE groups 22-24); Appendix Table II requires a 3072-bit modulus"
+      - families: [RSA]
+        min_key_bits: 3072
+        outcome: approved
+        clause: "Action 3: RSA 3K or P-384 as the base size for roots; Appendix Table II (CNSA 1.0): RSA, minimum 3072-bit modulus"
+      - families: [RSA]
+        outcome: disallowed
+        clause: "Appendix Table II (CNSA 1.0): RSA needs a 3072-bit modulus; footnote 3 allows 2K for legacy support only"
+      - families: [ML-KEM]
+        parameters: [1024]
+        outcome: approved
+        clause: "Appendix Table I (CNSA 2.0): ML-KEM-1024 for all classification levels"
+      - families: [ML-DSA]
+        parameters: [87]
+        outcome: approved
+        clause: "Appendix Table I (CNSA 2.0): ML-DSA-87 for all classification levels"
+      - families: [LMS, XMSS]
+        outcome: approved
+        clause: "Appendix Table I (CNSA 2.0): LMS and XMSS for signing firmware and software, all parameters"
+      - families: [SecP384r1MLKEM1024]
+        curves: [nist/P-384]
+        outcome: approved
+        clause: "Action 2: hybrid key exchange per RFC 10024; ML-KEM-1024 (Table I) with P-384 (Table II)"
+      - statuses: [safe, hybrid]
+        outcome: disallowed
+        clause: "Action 1: flag algorithms not approved in CNSA 2.0 or CNSA 1.0 (Appendix Table I lists ML-KEM-1024, ML-DSA-87, LMS and XMSS)"
+      - statuses: [vulnerable]
+        outcome: disallowed
+        clause: "Action 1: flag algorithms not approved in CNSA 2.0 or CNSA 1.0"
+
+  - id: cnsa-2.0
+    issuer: "NSA"
+    title: "Commercial National Security Algorithm Suite 2.0 (CNSS Policy 15, March 2025)"
+    citation: "https://media.defense.gov/2026/Dec/01/2004039413/-1/-1/0/CSA_Immediate_Actions_Push_Toward_PQC.PDF"
+    citation_kind: secondary
+    effective: 2025-03-01
+    rules:
+      - families: [ML-KEM]
+        parameters: [1024]
+        outcome: approved
+        clause: "CNSSP 15 (March 2025), as reproduced in PP-26-4956 Appendix Table I: ML-KEM-1024 for all classification levels"
+      - families: [ML-DSA]
+        parameters: [87]
+        outcome: approved
+        clause: "CNSSP 15 (March 2025), PP-26-4956 Appendix Table I: ML-DSA-87 for all classification levels"
+      - families: [LMS, XMSS]
+        outcome: approved
+        clause: "CNSSP 15 (March 2025), PP-26-4956 Appendix Table I: LMS and XMSS for signing firmware and software; LMS SHA-256/192 recommended"
+      - families: [SecP384r1MLKEM1024]
+        outcome: unverified
+        missing: [use_case]
+        clause: "CNSA 2.0 (PP-22-1338) Timing footnote 1: hybrid solutions may be allowed or required due to protocol standards, product availability, or interoperability requirements"
+      - statuses: [safe, hybrid]
+        outcome: disallowed
+        clause: "CNSSP 15 (March 2025), PP-26-4956 Appendix Table I: the only general-purpose public-key algorithms are ML-KEM-1024 and ML-DSA-87"
+      - statuses: [vulnerable]
+        outcome: deprecated
+        disallowed_after: 2030-12-31
+        clause: "CNSA 2.0 (PP-22-1338) Timing: exclusively use CNSA 2.0 by 2030 for software signing and networking equipment, by 2033 elsewhere; this is the earliest"
+
+  - id: cnsa-1.0
+    issuer: "NSA"
+    title: "Commercial National Security Algorithm Suite 1.0 (CNSS Policy 15, October 2016)"
+    citation: "https://media.defense.gov/2026/Dec/01/2004039413/-1/-1/0/CSA_Immediate_Actions_Push_Toward_PQC.PDF"
+    citation_kind: secondary
+    effective: 2016-10-01
+    rules:
+      - families: [ECDSA, ECDH]
+        curves: [nist/P-384]
+        outcome: approved
+        clause: "CNSSP 15 (October 2016), PP-26-4956 Appendix Table II: ECDH and ECDSA, use Curve P-384"
+      - families: [EC]
+        curves: [nist/P-384]
+        outcome: unverified
+        missing: [operation]
+        clause: "CNSSP 15 (October 2016), PP-26-4956 Appendix Table II: P-384 for ECDH and ECDSA; this key does not say which use it has"
+      - families: [ECDSA, ECDH, EC]
+        outcome: disallowed
+        clause: "CNSSP 15 (October 2016), PP-26-4956 Appendix Table II: ECDH and ECDSA on P-384 only"
+      - families: [DH]
+        min_key_bits: 3072
+        outcome: approved
+        clause: "CNSSP 15 (October 2016), PP-26-4956 Appendix Table II: Diffie-Hellman (RFC 3526), minimum 3072-bit modulus"
+      - families: [DH]
+        outcome: disallowed
+        clause: "CNSSP 15 (October 2016), PP-26-4956 Appendix Table II: Diffie-Hellman, minimum 3072-bit modulus"
+      - families: [RSA]
+        min_key_bits: 3072
+        outcome: approved
+        clause: "CNSSP 15 (October 2016), PP-26-4956 Appendix Table II: RSA key establishment and signatures, minimum 3072-bit modulus"
+      - families: [RSA]
+        outcome: disallowed
+        clause: "CNSSP 15 (October 2016), PP-26-4956 Appendix Table II: RSA, minimum 3072-bit modulus"
+      - statuses: [vulnerable]
+        outcome: disallowed
+        clause: "CNSSP 15 (October 2016), PP-26-4956 Appendix Table II: the public-key algorithms are ECDH, ECDSA, DH and RSA"
+
+  - id: nist-ir-8547
+    issuer: "NIST"
+    title: "NIST IR 8547, Transition to Post-Quantum Cryptography Standards (October 2026)"
+    citation: "https://doi.org/10.6028/NIST.IR.8547"
+    citation_kind: primary
+    effective: 2026-10-21
+    rules:
+      # Tables 2 and 4 cover 112 bits of classical security or more; below
+      # that SP 800-131A already disallows, so this profile gives no verdict.
+      - families: [ECDSA, EC]
+        curves: &nist-112-bit-curves [nist/P-224, nist/P-256, nist/P-384, nist/P-521, nist/K-233, nist/K-283, nist/K-409, nist/K-571,
+                 nist/B-233, nist/B-283, nist/B-409, nist/B-571, secg/secp256k1,
+                 brainpool/brainpoolP224r1, brainpool/brainpoolP224t1, brainpool/brainpoolP256r1, brainpool/brainpoolP256t1,
+                 brainpool/brainpoolP320r1, brainpool/brainpoolP320t1, brainpool/brainpoolP384r1, brainpool/brainpoolP384t1,
+                 brainpool/brainpoolP512r1, brainpool/brainpoolP512t1]
+        outcome: deprecated
+        deprecated_after: 2030-12-31
+        disallowed_after: 2035-12-31
+        clause: "Table 2: ECDSA at 112 bits or more, deprecated after 2030, disallowed after 2035 (Table 4 for elliptic-curve key establishment)"
+      - families: [EdDSA]
+        outcome: deprecated
+        deprecated_after: 2030-12-31
+        disallowed_after: 2035-12-31
+        clause: "Table 2: EdDSA at 128 bits or more, deprecated after 2030, disallowed after 2035"
+      - families: [RSA]
+        min_key_bits: 2048
+        outcome: deprecated
+        deprecated_after: 2030-12-31
+        disallowed_after: 2035-12-31
+        clause: "Tables 2 and 4: RSA at 112 bits or more (len(n) >= 2048), deprecated after 2030, disallowed after 2035"
+      - families: [ECDH, MQV]
+        curves: *nist-112-bit-curves
+        outcome: deprecated
+        deprecated_after: 2030-12-31
+        disallowed_after: 2035-12-31
+        clause: "Table 4: elliptic curve DH and MQV at 112 bits or more, deprecated after 2030, disallowed after 2035"
+      - families: [ECDH]
+        curves: [other/Curve25519, other/Curve448]
+        outcome: deprecated
+        deprecated_after: 2030-12-31
+        disallowed_after: 2035-12-31
+        clause: "Sec. 4.1.2: NIST will deprecate all quantum-vulnerable cryptography after 2030 and disallow its use under NIST standards and guidelines after 2035"
+      - families: [DH]
+        min_key_bits: 2048
+        outcome: deprecated
+        deprecated_after: 2030-12-31
+        disallowed_after: 2035-12-31
+        clause: "Table 4: finite field DH and MQV at 112 bits or more (len(p) >= 2048), deprecated after 2030, disallowed after 2035"
+      - families: [ML-KEM]
+        outcome: approved
+        clause: "Table 5: ML-KEM-512, ML-KEM-768 and ML-KEM-1024"
+      - families: [ML-DSA, SLH-DSA, LMS, XMSS]
+        outcome: approved
+        clause: "Table 3: ML-DSA, SLH-DSA, LMS/HSS and XMSS/XMSS^MT"
+      - families: [SecP256r1MLKEM768]
+        curves: [nist/P-256]
+        outcome: approved
+        clause: "Sec. 3.2.1: NIST currently allows the SP 800-56C composite of a shared secret from SP 800-56A (here ECDH on P-256) and one from another scheme"
+      - families: [SecP384r1MLKEM1024]
+        curves: [nist/P-384]
+        outcome: approved
+        clause: "Sec. 3.2.1: NIST currently allows the SP 800-56C composite of a shared secret from SP 800-56A (here ECDH on P-384) and one from another scheme"
+
+  - id: nist-sp800-131a-r3
+    issuer: "NIST"
+    title: "NIST SP 800-131A Rev. 3 (Initial Public Draft), Transitioning the Use of Cryptographic Algorithms and Key Lengths"
+    citation: "https://doi.org/10.6028/NIST.SP.800-131Ar3.ipd"
+    citation_kind: primary
+    effective: 2024-10-21
+    rules:
+      - families: [3DES]
+        outcome: disallowed
+        clause: "Table 1: TDEA encryption disallowed (decryption legacy use)"
+      - families: [SHA-1]
+        outcome: deprecated
+        disallowed_after: 2030-12-31
+        clause: "Table 12: SHA-1 disallowed for digital signature generation; deprecated through 2030 for other protection, disallowed after 2030"
+      - families: [DSA]
+        outcome: disallowed
+        clause: "Table 3: DSA signature generation disallowed (verification legacy use)"
+      - families: [EdDSA]
+        outcome: approved
+        clause: "Table 3: EdDSA generation and verification at 128 bits or more acceptable (EdDSA was never approved below 128 bits)"
+      - families: [ECDSA, EC]
+        curves: [nist/P-256, nist/P-384, nist/P-521, nist/K-283, nist/K-409, nist/K-571, nist/B-283, nist/B-409, nist/B-571, secg/secp256k1,
+                 brainpool/brainpoolP256r1, brainpool/brainpoolP256t1, brainpool/brainpoolP320r1, brainpool/brainpoolP320t1,
+                 brainpool/brainpoolP384r1, brainpool/brainpoolP384t1, brainpool/brainpoolP512r1, brainpool/brainpoolP512t1]
+        outcome: approved
+        clause: "Table 3: ECDSA generation at 128 bits or more (len(n) >= 256) acceptable, on SP 800-186 curves (Sec. 6 lists secp256k1 among them) or FIPS 140 IG Annex C.A curves"
+      - families: [ECDH, MQV]
+        curves: [nist/P-256, nist/P-384, nist/P-521, nist/K-283, nist/K-409, nist/K-571, nist/B-283, nist/B-409, nist/B-571, secg/secp256k1,
+                 brainpool/brainpoolP256r1, brainpool/brainpoolP256t1, brainpool/brainpoolP320r1, brainpool/brainpoolP320t1,
+                 brainpool/brainpoolP384r1, brainpool/brainpoolP384t1, brainpool/brainpoolP512r1, brainpool/brainpoolP512t1]
+        outcome: approved
+        clause: "Table 5 (Sec. 6): SP 800-56A elliptic-curve DH and MQV at 128 bits or more acceptable on the listed curves"
+      - families: [ECDSA, EC]
+        curves: [nist/P-224, nist/K-233, nist/B-233, brainpool/brainpoolP224r1, brainpool/brainpoolP224t1]
+        outcome: deprecated
+        deprecated_after: 2030-12-31
+        clause: "Table 3: ECDSA generation at 112 to 128 bits (224 <= len(n) < 256) acceptable through 2030, deprecated after 2030"
+      - families: [ECDH, MQV]
+        curves: [nist/P-224, brainpool/brainpoolP224r1, brainpool/brainpoolP224t1]
+        outcome: deprecated
+        deprecated_after: 2030-12-31
+        clause: "Table 5 (Sec. 6): 112-bit curves (P-224, brainpoolP224r1/t1) acceptable through 2030, deprecated after 2030"
+      - families: [ECDSA, EC, ECDH]
+        outcome: disallowed
+        clause: "Tables 3 and 5: below 112 bits, or a curve outside SP 800-186 and FIPS 140 IG Annex C.A, is disallowed for generation and initiation"
+      - families: [RSA]
+        min_key_bits: 3072
+        outcome: approved
+        clause: "Tables 3 and 6: RSA at 128 bits or more (len(n) >= 3072) acceptable"
+      - families: [RSA]
+        min_key_bits: 2048
+        outcome: deprecated
+        deprecated_after: 2030-12-31
+        clause: "Tables 3 and 6: RSA at 112 bits (2048 <= len(n) < 3072) acceptable through 2030, deprecated after 2030"
+      - families: [RSA]
+        outcome: disallowed
+        clause: "Tables 3 and 6: RSA below 112 bits (len(n) < 2048) disallowed for generation and initiation"
+      - families: [DH]
+        min_key_bits: 3072
+        outcome: approved
+        clause: "Table 5 (Sec. 6): MODP-X and ffdheX safe-prime groups, X = 3072 to 8192, acceptable"
+      - families: [DH]
+        min_key_bits: 2048
+        outcome: deprecated
+        deprecated_after: 2030-12-31
+        clause: "Table 5 (Sec. 6): 112-bit finite-field groups (MODP-2048, ffdhe2048, FB/FC) acceptable through 2030, deprecated after 2030"
+      - families: [DH]
+        outcome: disallowed
+        clause: "Table 5 (Sec. 6): finite-field key agreement below 112 bits (len(p) < 2048) disallowed for initiation"
+      - families: [ML-KEM]
+        outcome: approved
+        clause: "Sec. 8: ML-KEM-512, ML-KEM-768 and ML-KEM-1024 acceptable"
+      - families: [ML-DSA, SLH-DSA, LMS, XMSS]
+        outcome: approved
+        clause: "Table 3: ML-DSA, SLH-DSA, LMS, HSS, XMSS and XMSS^MT acceptable"

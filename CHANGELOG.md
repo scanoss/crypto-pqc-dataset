@@ -8,6 +8,74 @@ The dataset version is the module tag (`vX.Y.Z`) and is exposed by `Version()`.
 
 ## [Unreleased]
 
+### Added
+
+- Classification profiles in `profiles.yaml`, one per published list:
+  `nsa-pp-26-4956`, `cnsa-2.0`, `cnsa-1.0`, `nist-ir-8547` and
+  `nist-sp800-131a-r3`. `Assess(asset)` gives one `Verdict` per profile that
+  covers the asset's family: `approved`, `deprecated` (with its dates),
+  `disallowed`, or `unverified` when the deciding rule needs a fact the
+  finding lacks, such as the curve of an ECDSA key. Every rule cites the
+  clause it encodes. Changing a list is a YAML edit and a table test.
+  `AssetFromMetadata` builds the `Asset` from producer metadata and
+  `Profiles()` lists the profiles. `Classify` and `pqc_status` are unchanged.
+- `AssetFromMetadata` reads a curve, a key size and a parameter set only from
+  the asset's own fields, never from `certificateAlgorithm` or
+  `signatureAlgorithm`, and only when every own field that states the fact
+  agrees: two curves, a curve field that contradicts the name, or a key size
+  that contradicts a DH group leave the fact unknown and the verdict
+  `unverified`. A DH group sizes a DH key only, so `RSA-ffdhe4096` has no key
+  size. A curve field must be one curve's spelling, and a hybrid's classical
+  curve is a fact only about that hybrid.
+- An approval gate. `Assess` approves an asset built from metadata only when
+  its own fields, every word of every one split on any non-alphanumeric
+  character, state one algorithm (or one hybrid) with at most one curve, one
+  size and one parameter set. An unknown word, a second algorithm, two curves
+  (also the curve an IKE group number such as `DH19` implies), a size that
+  contradicts the curve or parameter set, or a `keyLength` that is not a bare
+  positive integer turns the approval into `unverified`, missing the new fact
+  `identity`. So do a hidden character inside a word, a number carried by a
+  hash or cipher word (`SHA2-1024`), numbers from two words read as one
+  (`RSA-30-72`), a post-quantum number that is no parameter set of its family,
+  EC beside a family other than ECDSA, ECDH, MQV or a one-curve hybrid, and a
+  post-quantum name in `classicalAlgorithm`. The gate removes approvals only.
+  Curve rows carry `bits`.
+- `Asset.Parts`: the entries of an SSH or TLS list, a hybrid beside another
+  algorithm, and an own field naming another family. `Assess` gives each
+  profile's least favorable verdict across the asset and its parts and
+  approves only when the profile approves every part.
+- A curve registry (`curves:` in `dataset.yaml`, CycloneDX 1.7 spellings)
+  and `ResolveCurve`, which also finds a curve inside a compound name such as
+  `ECDSA-P-256-SHA-256` or `Curve25519-XSalsa20-Poly1305`, and never reads the hash size in `ECDSA-SHA384` as a curve. A hybrid's
+  spelling is never a curve: the hybrid rows `X25519MLKEM768`,
+  `SecP256r1MLKEM768` and `SecP384r1MLKEM1024` name their classical curve
+  in a new `Family.Curve` field instead. A name that spells two different
+  curves resolves to none.
+- Finite-field Diffie-Hellman groups (`dh_groups:`): RFC 7919 `ffdhe2048` to
+  `ffdhe8192`, RFC 3526 MODP groups 5 and 14 to 18, RFC 2409 groups 1 and 2
+  and RFC 5114 groups 22 to 24, with their modulus sizes and the SSH kex
+  names that use them, and `ResolveDHGroup`.
+- SSH composite ML-DSA host key names (`ssh-mldsa44-ed25519`,
+  `ssh-mldsa87-p384` and the other `ssh-mldsa*` composites) resolve to
+  `Composite-ML-DSA`, and the OpenSSH kex name `mlkem1024nistp384-sha384`
+  resolves to `SecP384r1MLKEM1024`, `mlkem768nistp256-sha256` to
+  `SecP256r1MLKEM768`. All are `hybrid`, as before for the SSH names; the
+  kex names were unassessed.
+
+### Changed
+
+- A compound name is judged by its riskiest part, as before, and a hybrid
+  is recognized only when the whole name, or a whole separator-bounded part
+  of it, is a listed spelling. A compound
+  that puts a newly listed hybrid spelling beside a classical algorithm now
+  names that classical family: `ECDSA-ssh-mldsa44-ed25519` is `ECDSA`,
+  `vulnerable`, where v1.4.0 gave the generic `Hybrid`. No name becomes less
+  alarming except the newly listed spellings themselves; a test pins this
+  against v1.4.0. No asset of the reference scan corpus changes.
+- The FIPS 204 and FIPS 205 pre-hash names `HashML-DSA` and `HashSLH-DSA`
+  (`HashML-DSA-87-SHA512`, `HashSLH-DSA-SHA2-128s`) classify as `ML-DSA`
+  and `SLH-DSA`, `safe`; they classified as `DSA`, `vulnerable`.
+
 ## [1.4.0] - 2026-11-16
 
 ### Added
