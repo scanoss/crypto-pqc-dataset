@@ -5,7 +5,9 @@
 # cryptography each. A profile's rules run in order and the first one that
 # matches decides; a rule that needs a fact the asset lacks (its curve, DH
 # group, parameter set or key size) makes the verdict unverified, so a later
-# rule never approves on missing data. A profile gives no verdict on a family
+# rule never approves on missing data. A rule may itself give unverified,
+# naming in missing the facts the source decides by that a scan cannot see
+# (operation, use_case). A profile gives no verdict on a family
 # none of its rules names. The format is described in README.md.
 profiles:
   - id: nsa-pp-26-4956
@@ -85,8 +87,9 @@ profiles:
         outcome: approved
         clause: "CNSSP 15 (March 2025), PP-26-4956 Appendix Table I: LMS and XMSS for signing firmware and software; LMS SHA-256/192 recommended"
       - families: [SecP384r1MLKEM1024]
-        outcome: approved
-        clause: "CNSA 2.0 (PP-22-1338) Timing footnote 1: hybrids may be allowed; ML-KEM-1024 is the CNSA 2.0 parameter set"
+        outcome: unverified
+        missing: [use_case]
+        clause: "CNSA 2.0 (PP-22-1338) Timing footnote 1: hybrid solutions may be allowed or required due to protocol standards, product availability, or interoperability requirements"
       - statuses: [safe, hybrid]
         outcome: disallowed
         clause: "CNSSP 15 (March 2025), PP-26-4956 Appendix Table I: the only general-purpose public-key algorithms are ML-KEM-1024 and ML-DSA-87"

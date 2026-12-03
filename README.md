@@ -148,7 +148,7 @@ A profile encodes one published list. Its verdict on an asset is one of:
 | `approved` | The list approves it. |
 | `deprecated` | The list deprecates it after `DeprecatedAfter`, or disallows it after `DisallowedAfter`; a zero date is a milestone the list does not set. |
 | `disallowed` | The list disallows it, or flags it as not approved. |
-| `unverified` | The list's decision depends on a fact the finding does not carry, listed in `Missing` (`curve`, `dh_group`, `parameter`, `key_bits`). An ECDSA finding with no curve is unverified under NSA PP-26-4956, never approved. |
+| `unverified` | The list's decision depends on a fact the finding does not carry, listed in `Missing`: `curve`, `dh_group`, `parameter` or `key_bits`, or a fact a scan never sees, `operation` (key agreement or signature) or `use_case` (the deployment's protocol or interoperability needs). An ECDSA finding with no curve is unverified under NSA PP-26-4956, never approved. |
 
 A profile gives no verdict on a family none of its rules names; CNSA 1.0, for example, says nothing
 about ML-KEM. The profiles cover public-key algorithms, plus TDEA and SHA-1 in SP 800-131A;
@@ -182,7 +182,8 @@ no Go code changes. Each profile has an `id`, `issuer`, `title`, an https `citat
 `effective` date and ordered `rules`. A rule names `families` (family names, not aliases) or
 `statuses` (`vulnerable`, `safe`, ...), may add conditions on `curves`, `dh_groups`, `parameters`
 and `min_key_bits`, and gives an `outcome` (`approved`, `deprecated` with `deprecated_after` or
-`disallowed_after`, or `disallowed`) and the `clause` of the source it encodes.
+`disallowed_after`, `disallowed`, or `unverified` with the `missing` facts the source decides by)
+and the `clause` of the source it encodes.
 
 The first rule whose family and conditions match decides. When a rule names the asset's family but
 a condition needs a fact the asset lacks, the verdict is `unverified`, so an approval placed before a

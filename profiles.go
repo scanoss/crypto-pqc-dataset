@@ -22,9 +22,10 @@ import (
 // Outcome is what one profile says about an asset.
 type Outcome string
 
-// Outcomes. Unverified is never written in profiles.yaml: Assess gives it
-// when a rule needs a fact the asset does not carry, so a missing fact never
-// becomes an approval. Minor versions may add outcomes.
+// Outcomes. Assess gives Unverified when a rule needs a fact the asset does
+// not carry, so a missing fact never becomes an approval. A rule may also
+// give it, naming the facts a scan cannot see that the source decides by.
+// Minor versions may add outcomes.
 const (
 	Approved   Outcome = "approved"
 	Deprecated Outcome = "deprecated"
@@ -32,7 +33,7 @@ const (
 	Unverified Outcome = "unverified"
 )
 
-var ruleOutcomes = map[Outcome]bool{Approved: true, Deprecated: true, Disallowed: true, Unverified: false}
+var ruleOutcomes = map[Outcome]bool{Approved: true, Deprecated: true, Disallowed: true, Unverified: true}
 
 // Fact is one property of an asset that a rule can need.
 type Fact string
@@ -43,7 +44,14 @@ const (
 	FactDHGroup   Fact = "dh_group"
 	FactParameter Fact = "parameter"
 	FactKeyBits   Fact = "key_bits"
+	// FactOperation is whether a key is used for key agreement or signatures.
+	FactOperation Fact = "operation"
+	// FactUseCase is the deployment context a source decides by, such as a
+	// protocol standard or an interoperability requirement.
+	FactUseCase Fact = "use_case"
 )
+
+var facts = map[Fact]bool{FactCurve: true, FactDHGroup: true, FactParameter: true, FactKeyBits: true, FactOperation: true, FactUseCase: true}
 
 // CitationKind says whether a profile cites the issuing document itself.
 type CitationKind string
@@ -213,6 +221,8 @@ type rule struct {
 	DeprecatedAfter time.Time `yaml:"deprecated_after"`
 	DisallowedAfter time.Time `yaml:"disallowed_after"`
 	Clause          string    `yaml:"clause"`
+	// Missing is set on an unverified rule: the facts the source decides by.
+	Missing []Fact `yaml:"missing"`
 }
 
 func (p *profile) assess(a *Asset) (Verdict, bool) {
@@ -229,7 +239,7 @@ func (p *profile) assess(a *Asset) (Verdict, bool) {
 			return Verdict{Profile: p.ID, Outcome: Unverified, Clause: r.Clause, Missing: missing}, true
 		default:
 			return Verdict{
-				Profile: p.ID, Outcome: r.Outcome, Clause: r.Clause,
+				Profile: p.ID, Outcome: r.Outcome, Clause: r.Clause, Missing: r.Missing,
 				DeprecatedAfter: r.DeprecatedAfter, DisallowedAfter: r.DisallowedAfter,
 			}, true
 		}
@@ -349,6 +359,10 @@ func (r *rule) validate(d *dataset) error {
 		return fmt.Errorf("deprecated needs deprecated_after or disallowed_after")
 	case r.Outcome != Deprecated && dated:
 		return fmt.Errorf("only a deprecated rule carries dates")
+	case (r.Outcome == Unverified) != (len(r.Missing) > 0):
+		return fmt.Errorf("an unverified rule, and only one, names the missing facts")
+	case slices.ContainsFunc(r.Missing, func(f Fact) bool { return !facts[f] }):
+		return fmt.Errorf("unknown fact in missing %v", r.Missing)
 	case !r.DeprecatedAfter.IsZero() && !r.DisallowedAfter.IsZero() && !r.DeprecatedAfter.Before(r.DisallowedAfter):
 		return fmt.Errorf("deprecated_after is not before disallowed_after")
 	case r.MinKeyBits < 0:
