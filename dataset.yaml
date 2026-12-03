@@ -440,27 +440,34 @@ curves:
     aliases: ["secp256k1", "ansip256k1", "ES256K"]
   - name: "brainpool/brainpoolP224r1"
     class: weierstrass
+    aliases: ["brainpoolP224r1"]
   - name: "brainpool/brainpoolP224t1"
     class: weierstrass
+    aliases: ["brainpoolP224t1"]
   - name: "brainpool/brainpoolP256r1"
     class: weierstrass
-    aliases: ["brainpoolP256r1tls13"]
+    aliases: ["brainpoolP256r1", "brainpoolP256r1tls13"]
   - name: "brainpool/brainpoolP256t1"
     class: weierstrass
+    aliases: ["brainpoolP256t1"]
   - name: "brainpool/brainpoolP320r1"
     class: weierstrass
+    aliases: ["brainpoolP320r1"]
   - name: "brainpool/brainpoolP320t1"
     class: weierstrass
+    aliases: ["brainpoolP320t1"]
   - name: "brainpool/brainpoolP384r1"
     class: weierstrass
-    aliases: ["brainpoolP384r1tls13"]
+    aliases: ["brainpoolP384r1", "brainpoolP384r1tls13"]
   - name: "brainpool/brainpoolP384t1"
     class: weierstrass
+    aliases: ["brainpoolP384t1"]
   - name: "brainpool/brainpoolP512r1"
     class: weierstrass
-    aliases: ["brainpoolP512r1tls13"]
+    aliases: ["brainpoolP512r1", "brainpoolP512r1tls13"]
   - name: "brainpool/brainpoolP512t1"
     class: weierstrass
+    aliases: ["brainpoolP512t1"]
   - name: "oscaa/SM2"
     class: weierstrass
     aliases: ["SM2", "curveSM2", "sm2p256v1"]

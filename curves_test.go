@@ -3,7 +3,10 @@
 
 package pqcdataset
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
 
 // Every registry spelling resolves to its own row, whole and inside a name.
 func TestEveryCurveSpellingResolves(t *testing.T) {
@@ -14,6 +17,17 @@ func TestEveryCurveSpellingResolves(t *testing.T) {
 					t.Errorf("ResolveCurve(%q) = %q, %v; want %q", name, got.Name, ok, c.Name)
 				}
 			}
+		}
+	}
+}
+
+// The name after the registry prefix is how libraries spell a curve
+// ("brainpoolP256r1", "prime239v1"), so it resolves on its own.
+func TestEveryCurveResolvesWithoutItsPrefix(t *testing.T) {
+	for _, c := range Curves() {
+		bare := c.Name[strings.Index(c.Name, "/")+1:]
+		if got, ok := ResolveCurve(bare); !ok || got.Name != c.Name {
+			t.Errorf("ResolveCurve(%q) = %q, %v; want %q", bare, got.Name, ok, c.Name)
 		}
 	}
 }
@@ -62,6 +76,9 @@ func TestResolveCurveOnProducerNames(t *testing.T) {
 		"secg/secp256k1":                  "secg/secp256k1",
 		"x962/prime256v1":                 "nist/P-256",
 		"brainpoolP384r1tls13":            "brainpool/brainpoolP384r1",
+		"brainpoolP256r1":                 "brainpool/brainpoolP256r1",
+		"brainpoolP512t1":                 "brainpool/brainpoolP512t1",
+		"ECDSA-brainpoolP256r1-SHA-256":   "brainpool/brainpoolP256r1",
 		"BLS12-381 pairing":               "bls/BLS12-381",
 		"BN254 (bn128) pairing":           "bn/bn254",
 		"Edwards25519":                    "other/Ed25519",
