@@ -36,13 +36,13 @@ The dataset version is the module tag (`vX.Y.Z`) and is exposed by `Version()`.
 
 ### Changed
 
-- A compound name that contains a curated hybrid beside the hybrid's own
-  elliptic-curve half classifies as that hybrid (`ECDSA-ssh-mldsa44-ed25519`
-  is `Composite-ML-DSA`, `ECDHE-X25519MLKEM768` is `X25519MLKEM768`,
-  `Composite-ML-KEM-P384` is `Composite-ML-KEM`); it was the elliptic-curve
-  family. Any other quantum-vulnerable algorithm still decides the name, as
-  before: `RSA-X25519MLKEM768` is `RSA`. No asset of the reference scan
-  corpus changes.
+- A compound name is judged by its riskiest part, as before, and a hybrid
+  is recognized only when the whole name is a listed spelling. A compound
+  that puts a newly listed hybrid spelling beside a classical algorithm now
+  names that classical family: `ECDSA-ssh-mldsa44-ed25519` is `ECDSA`,
+  `vulnerable`, where v1.4.0 gave the generic `Hybrid`. No name becomes less
+  alarming except the newly listed spellings themselves; a test pins this
+  against v1.4.0. No asset of the reference scan corpus changes.
 - The FIPS 204 and FIPS 205 pre-hash names `HashML-DSA` and `HashSLH-DSA`
   (`HashML-DSA-87-SHA512`, `HashSLH-DSA-SHA2-128s`) classify as `ML-DSA`
   and `SLH-DSA`, `safe`; they classified as `DSA`, `vulnerable`.

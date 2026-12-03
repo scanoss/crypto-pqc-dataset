@@ -35,10 +35,6 @@ func TestHybridNamesHaveTheirRow(t *testing.T) {
 		"ssh-mldsa87-p384":                "Composite-ML-DSA",
 		"mlkem1024nistp384-sha384":        "SecP384r1MLKEM1024",
 		"mlkem768nistp256-sha256":         "SecP256r1MLKEM768",
-		// The hybrid's own elliptic-curve half beside it does not hide it.
-		"ECDSA-ssh-mldsa44-ed25519": "Composite-ML-DSA",
-		"ECDHE-X25519MLKEM768":      "X25519MLKEM768",
-		"X25519-X25519MLKEM768":     "X25519MLKEM768",
 	} {
 		f, ok := Classify(map[string]string{"algorithmName": name})
 		if !ok || f.Name != family || f.PQCStatus != Hybrid {
@@ -69,14 +65,19 @@ func TestPreHashNamesArePostQuantum(t *testing.T) {
 	}
 }
 
-// A different quantum-vulnerable algorithm beside a hybrid decides the name,
-// as in v1.4.0: an RSA signature next to a hybrid KEM is still RSA.
-func TestUnrelatedVulnerablePartBeatsAHybrid(t *testing.T) {
+// A hybrid is recognized only by its whole name. Inside a compound name it is
+// one part, and a quantum-vulnerable part beside it decides the name, as
+// v1.4.0's riskiest-part rule does.
+func TestAVulnerablePartBesideAHybridDecides(t *testing.T) {
 	for name, family := range map[string]string{
 		"RSA-X25519MLKEM768":            "RSA",
 		"X25519MLKEM768-RSA-PSS-SHA256": "RSA",
 		"P-256-X25519MLKEM768":          "EC",
 		"DH-SecP384r1MLKEM1024":         "DH",
+		"ECDHE-X25519MLKEM768":          "ECDH",
+		"EdDSA-SecP384r1MLKEM1024":      "EdDSA",
+		"ECDSA-ssh-mldsa44-ed25519":     "ECDSA",
+		"P-384-X-Wing":                  "EC",
 	} {
 		f, ok := Classify(map[string]string{"algorithmName": name})
 		if !ok || f.Name != family || f.PQCStatus != Vulnerable {

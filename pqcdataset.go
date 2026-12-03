@@ -450,7 +450,6 @@ func classifyCompound(name string) (Family, bool) {
 	}
 	maxParts := mustLoad().maxParts
 	var found []Family
-	var spellings []string
 	unknown := false
 	// afterUnparameterised is true right after an algorithm that takes no parameter.
 	afterUnparameterised := false
@@ -459,7 +458,6 @@ func classifyCompound(name string) (Family, bool) {
 		for ; j > i; j-- {
 			if f, _, ok := Resolve(strings.Join(parts[i:j], "-")); ok {
 				found = append(found, f)
-				spellings = append(spellings, strings.Join(parts[i:j], "-"))
 				afterUnparameterised = !f.TakesParameter
 				break
 			}
@@ -483,46 +481,7 @@ func classifyCompound(name string) (Family, bool) {
 		}
 		i++
 	}
-	if h, ok := hybridWithItsOwnHalf(found, spellings); ok {
-		return h, true
-	}
 	return combine(found, unknown)
-}
-
-// ecFamilies are the classical families a curated hybrid names as its own
-// classical half.
-var ecFamilies = map[string]bool{"EC": true, "ECDH": true, "ECDSA": true, "EdDSA": true}
-
-// hybridWithItsOwnHalf returns the curated hybrid in a compound name when
-// every quantum-vulnerable part beside it is its own elliptic-curve half
-// ("ECDHE-X25519MLKEM768", "ECDSA-ssh-mldsa44-ed25519"). Any other
-// vulnerable algorithm, such as the RSA in "RSA-X25519MLKEM768", stays
-// visible and decides the name.
-func hybridWithItsOwnHalf(found []Family, spellings []string) (Family, bool) {
-	curves := mustLoad().curves
-	h := -1
-	for i, f := range found {
-		if f.PQCStatus == Hybrid && f.Name != hybridFamily {
-			h = i
-			break
-		}
-	}
-	if h < 0 {
-		return Family{}, false
-	}
-	hybridCurve, _ := curves.lookup(spellings[h])
-	for i, f := range found {
-		if f.PQCStatus != Vulnerable {
-			continue
-		}
-		if !ecFamilies[f.Name] {
-			return Family{}, false
-		}
-		if c, ok := curves.lookup(spellings[i]); ok && hybridCurve.Name != "" && c.Name != hybridCurve.Name {
-			return Family{}, false
-		}
-	}
-	return found[h], true
 }
 
 func isNumber(s string) bool {
