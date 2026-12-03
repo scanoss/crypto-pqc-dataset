@@ -411,6 +411,21 @@ curves:
   - name: "nist/P-521"
     class: weierstrass
     aliases: ["P-521", "secp521r1", "nistp521", "ansip521r1", "ES512"]
+  - name: "x962/prime192v2"
+    class: weierstrass
+    aliases: ["prime192v2"]
+  - name: "x962/prime192v3"
+    class: weierstrass
+    aliases: ["prime192v3"]
+  - name: "x962/prime239v1"
+    class: weierstrass
+    aliases: ["prime239v1"]
+  - name: "x962/prime239v2"
+    class: weierstrass
+    aliases: ["prime239v2"]
+  - name: "x962/prime239v3"
+    class: weierstrass
+    aliases: ["prime239v3"]
   - name: "nist/K-233"
     class: weierstrass
     aliases: ["K-233", "sect233k1"]
