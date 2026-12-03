@@ -11,6 +11,7 @@ import (
 	"strings"
 	"sync"
 	"unicode"
+	"unicode/utf8"
 )
 
 // The approval gate. Assess approves an asset built from metadata only when
@@ -40,6 +41,26 @@ var ikeCurves = map[string]string{
 
 // gateWith splits "SHA256withECDSA"; no spelling in the dataset holds "with".
 var gateWith = regexp.MustCompile(`(?i)with`)
+
+// ecKeyAlgorithms are the algorithms an EC key is the key of: the families
+// beside EC that profiles.yaml judges by curve. Beside any other family, such
+// as EdDSA, ECIES or Paillier, EC is a second algorithm.
+var ecKeyAlgorithms = map[string]bool{"ECDSA": true, "ECDH": true, "MQV": true}
+
+// parameterSets are the numbers a post-quantum family's names carry: its
+// parameter sets (FIPS 203, FIPS 204, FN-DSA) or security categories
+// (SLH-DSA, HQC) and hash sizes (LMS, XMSS). Any other number is no spelling.
+var parameterSets = map[string][]int{
+	"ML-KEM": {512, 768, 1024}, "ML-DSA": {44, 65, 87}, "FN-DSA": {512, 1024},
+	"SLH-DSA": {128, 192, 256}, "HQC": {128, 192, 256}, "LMS": {192, 256}, "XMSS": {192, 256},
+}
+
+// hiddenRune reports a character a reader does not see: a combining mark,
+// a format character such as ZWSP or the soft hyphen, or a control character.
+// A value that holds one is no known spelling, never split around it.
+func hiddenRune(r rune) bool {
+	return unicode.In(r, unicode.M, unicode.Cf, unicode.Cc) || r == utf8.RuneError
+}
 
 // gateTokens splits a value on every character that is not a letter or a
 // digit, and on "with".
@@ -76,6 +97,46 @@ var gateRun = sync.OnceValue(func() int {
 	return longest + 1
 })
 
+// gateDigitJoins are the dataset spellings in which two numbers meet, as
+// "DH-2048-224": the only runs whose numbers may be read together.
+var gateDigitJoins = sync.OnceValue(func() map[string]bool {
+	d := mustLoad()
+	out := map[string]bool{}
+	add := func(spellings []string) {
+		for _, s := range spellings {
+			if tokens := gateTokens(s); joinsDigits(tokens) {
+				out[strings.ToUpper(strings.Join(tokens, "-"))] = true
+			}
+		}
+	}
+	for i := range d.Families {
+		add(append([]string{d.Families[i].Name}, d.Families[i].Aliases...))
+	}
+	for _, c := range d.curves.rows {
+		add(c.spellings())
+	}
+	for _, g := range d.dhGroups.rows {
+		add(g.spellings())
+	}
+	return out
+})
+
+// joinsDigits reports whether two adjacent words are numbers, which read
+// together would be one number, as "30" and "72" in "RSA-30-72". A word with
+// a letter is a name ("SHA3" in "SHA3-256"), not a number.
+func joinsDigits(run []string) bool {
+	for k := 1; k < len(run); k++ {
+		if allDigits(run[k-1]) && allDigits(run[k]) {
+			return true
+		}
+	}
+	return false
+}
+
+func allDigits(s string) bool {
+	return s != "" && strings.TrimLeft(s, "0123456789") == ""
+}
+
 // gateFacts is everything the own fields state, before it is checked for
 // agreement.
 type gateFacts struct {
@@ -96,10 +157,8 @@ type gateFacts struct {
 //nolint:gocritic // Asset is passed by value everywhere else in the package.
 func approvalDoubt(metadata map[string]string, a Asset) string {
 	var g gateFacts
-	for _, key := range gateNames {
-		if doubt := g.readName(metadata[key]); doubt != "" {
-			return fmt.Sprintf("%s: %s", key, doubt)
-		}
+	if doubt := g.readNames(metadata); doubt != "" {
+		return doubt
 	}
 	for _, key := range gateCurves {
 		if v := metadata[key]; v != "" {
@@ -131,9 +190,33 @@ func approvalDoubt(metadata map[string]string, a Asset) string {
 	return g.check(a)
 }
 
+// readNames reads every own field that names the algorithm. The classical
+// half of a hybrid is never post-quantum.
+func (g *gateFacts) readNames(metadata map[string]string) string {
+	for _, key := range gateNames {
+		before := len(g.families)
+		if doubt := g.readName(metadata[key]); doubt != "" {
+			return fmt.Sprintf("%s: %s", key, doubt)
+		}
+		if key != "classicalAlgorithm" {
+			continue
+		}
+		for _, f := range g.families[before:] {
+			if f.PQCStatus == Safe || f.PQCStatus == Hybrid {
+				return fmt.Sprintf("classicalAlgorithm names %s, which is no classical half", f.Name)
+			}
+		}
+	}
+	return ""
+}
+
 // readName consumes a name's tokens left to right, taking at each place the
 // longest run that spells a family, a curve, a DH group or a cipher mode.
 func (g *gateFacts) readName(v string) string {
+	if i := strings.IndexFunc(v, hiddenRune); i >= 0 {
+		r, _ := utf8.DecodeRuneInString(v[i:])
+		return fmt.Sprintf("%q holds the hidden character %U", v, r)
+	}
 	d := mustLoad()
 	tokens := gateTokens(v)
 	for i := 0; i < len(tokens); {
@@ -170,11 +253,14 @@ func spellingOf(d *dataset, run []string) (spelled, bool) {
 		}
 	}
 	spelling := strings.Join(run, "-")
+	if joinsDigits(run) && !gateDigitJoins()[strings.ToUpper(spelling)] {
+		return spelled{}, false
+	}
 	token := normalize(spelling)
 	var s spelled
 	s.family, s.param, s.isFamily = Resolve(spelling)
-	if n := strconv.Itoa(s.param); s.isFamily && s.param > 0 && strings.HasSuffix(strings.TrimSuffix(token, n), "0") {
-		s.isFamily = false // "RSA-04096": the number is not written as one
+	if s.isFamily && s.param > 0 && !paramWritten(run, s.family, s.param) {
+		s.isFamily = false
 	}
 	s.curve, s.isCurve = d.curves.index[token]
 	s.group, s.isGroup = d.dhGroups.index[token]
@@ -183,6 +269,21 @@ func spellingOf(d *dataset, run []string) (spelled, bool) {
 	}
 	ok := s.isFamily || s.isCurve || s.isGroup || (len(run) == 1 && ignorableParts[token])
 	return s, ok
+}
+
+// paramWritten reports whether the number Resolve read off a run is the last
+// word's own digits ("RSA-04096" is not) and one the family's names carry. A
+// hash or a cipher never carries one: "SHA2-1024" and "AES-768" would hide a
+// number that states a size.
+func paramWritten(run []string, f Family, param int) bool {
+	last := run[len(run)-1]
+	if last[len(strings.TrimRight(last, "0123456789")):] != strconv.Itoa(param) {
+		return false
+	}
+	if f.PQCStatus == Safe {
+		return slices.Contains(parameterSets[f.Name], param)
+	}
+	return f.PQCStatus != NotApplicable
 }
 
 func (g *gateFacts) readRun(d *dataset, run []string) bool {
@@ -265,8 +366,8 @@ func (g *gateFacts) check(a Asset) string {
 	if doubt != "" {
 		return doubt
 	}
-	// An EC key is the less specific name of the elliptic-curve algorithm.
-	if main.Name != a.Family.Name && (a.Family.Name != "EC" || main.PQCStatus == Hybrid || !mayHaveCurve(main)) {
+	// An EC key is the less specific name of ECDSA, ECDH or MQV.
+	if main.Name != a.Family.Name && (a.Family.Name != "EC" || !ecKeyAlgorithms[main.Name]) {
 		return fmt.Sprintf("the own fields name %s, the asset is %s", main.Name, a.Family.Name)
 	}
 	curve, ok := agreed(g.curves)
@@ -295,9 +396,10 @@ func (g *gateFacts) carried(a *Asset, curve string) string {
 }
 
 // algorithm gives the one public-key algorithm the facts name. A bare curve
-// or EC key beside an elliptic-curve algorithm states its curve, and a hybrid's
-// own halves beside it ("ML-KEM", "ECDH" on SecP384r1MLKEM1024) are no second
-// algorithm. A DH group names DH.
+// or EC key beside ECDSA, ECDH or MQV, or beside a hybrid whose classical half
+// is one curve, states that curve, and a hybrid's own halves beside it
+// ("ML-KEM", "ECDH" on SecP384r1MLKEM1024) are no second algorithm. A DH
+// group names DH.
 func (g *gateFacts) algorithm() (Family, string) {
 	families := slices.Clone(g.families)
 	if len(g.groups) > 0 {
@@ -309,7 +411,7 @@ func (g *gateFacts) algorithm() (Family, string) {
 		names[f.Name] = f
 	}
 	if _, ok := names["EC"]; ok && len(names) > 1 &&
-		!slices.ContainsFunc(families, func(f Family) bool { return f.Name != "EC" && !mayHaveCurve(f) }) {
+		!slices.ContainsFunc(families, func(f Family) bool { return f.Name != "EC" && !ecKeyOf(f) }) {
 		delete(names, "EC")
 	}
 	for _, h := range names {
@@ -324,6 +426,11 @@ func (g *gateFacts) algorithm() (Family, string) {
 		return f, ""
 	}
 	return Family{}, ""
+}
+
+// ecKeyOf reports whether an EC key beside f is f's key.
+func ecKeyOf(f Family) bool {
+	return ecKeyAlgorithms[f.Name] || (f.PQCStatus == Hybrid && f.Curve != "")
 }
 
 // dropHalves removes the families that are halves of hybrid h: the
@@ -342,18 +449,22 @@ func dropHalves(names map[string]Family, h Family) {
 // and a hybrid only the parameter set its name carries.
 func (g *gateFacts) agreement(main Family, curve string) string {
 	switch {
-	case len(g.groups) > 0 && main.Name != "DH":
-		return fmt.Sprintf("a DH group beside %s", main.Name)
 	case main.PQCStatus == Hybrid:
 		return g.hybridAgreement(main, curve)
 	case modulusFamilies[main.Name] || main.PQCStatus == Safe:
 		if curve != "" {
 			return fmt.Sprintf("curve %s beside %s", curve, main.Name)
 		}
-		if numbers := append(g.sizes(), g.setIDs...); len(numbers) > 0 {
-			if _, ok := agreed(numbers); !ok {
-				return fmt.Sprintf("the own fields state sizes %v", distinct(numbers))
-			}
+		numbers := append(g.sizes(), g.setIDs...)
+		if len(numbers) == 0 {
+			return ""
+		}
+		n, ok := agreed(numbers)
+		switch {
+		case !ok:
+			return fmt.Sprintf("the own fields state sizes %v", distinct(numbers))
+		case main.PQCStatus == Safe && !slices.Contains(parameterSets[main.Name], n):
+			return fmt.Sprintf("%d is no parameter set of %s", n, main.Name)
 		}
 		return ""
 	case mayHaveCurve(main):
@@ -402,7 +513,7 @@ func (g *gateFacts) sizes() []int {
 }
 
 func wholeCurve(v string) (string, bool) {
-	if !isASCII(v) {
+	if !isASCII(v) || strings.ContainsFunc(v, hiddenRune) {
 		return "", false
 	}
 	d := mustLoad()

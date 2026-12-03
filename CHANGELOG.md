@@ -34,7 +34,12 @@ The dataset version is the module tag (`vX.Y.Z`) and is exposed by `Version()`.
   (also the curve an IKE group number such as `DH19` implies), a size that
   contradicts the curve or parameter set, or a `keyLength` that is not a bare
   positive integer turns the approval into `unverified`, missing the new fact
-  `identity`. The gate removes approvals only. Curve rows carry `bits`.
+  `identity`. So do a hidden character inside a word, a number carried by a
+  hash or cipher word (`SHA2-1024`), numbers from two words read as one
+  (`RSA-30-72`), a post-quantum number that is no parameter set of its family,
+  EC beside a family other than ECDSA, ECDH, MQV or a one-curve hybrid, and a
+  post-quantum name in `classicalAlgorithm`. The gate removes approvals only.
+  Curve rows carry `bits`.
 - `Asset.Parts`: the entries of an SSH or TLS list, a hybrid beside another
   algorithm, and an own field naming another family. `Assess` gives each
   profile's least favorable verdict across the asset and its parts and

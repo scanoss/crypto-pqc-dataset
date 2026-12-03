@@ -208,16 +208,26 @@ closed-world, state one algorithm and one consistent set of facts. The fields re
 `algorithmFamily`, `materialAlgorithm`, `algorithmName`, `classicalAlgorithm`, `ellipticCurve`,
 `materialCurve`, `curve`, `keyLength`, `materialSize` and `algorithmParameterSetIdentifier`. A name
 is split into words on every character that is not a letter or a digit (any punctuation, a
-non-breaking space, a dash, a fullwidth comma, a zero-width space) and on `with`, and each run of
-words must spell a family, a curve, a DH group or a cipher mode. The approval becomes `unverified`,
-missing `identity`, when:
+non-breaking space, a dash, a fullwidth comma) and on `with`, and each run of words must spell a
+family, a curve, a DH group or a cipher mode. The approval becomes `unverified`, missing `identity`,
+when:
 
-- a word spells nothing (`ecdh-sha2-nistp384,ext-info-c`, `ssh-ed25519`);
+- a word spells nothing (`ecdh-sha2-nistp384,ext-info-c`, `ssh-ed25519`), or a name holds a
+  character no reader sees: a combining mark, a zero-width space, a soft hyphen, a control character;
+- a hash or a cipher word carries a number (`SHA2-1024`, `AES-768`, `KMAC-521`): read as one, the
+  number would state no fact, so it is no spelling. A hash's own name (`SHA384`, `SHA3-256`) is one;
+- a number is two words read together (`RSA-30-72`, `ML-KEM-512-1024`) unless the dataset spells it
+  that way (`DH-2048-224`), or a post-quantum number is none of the family's parameter sets
+  (`ML-KEM-10241`, `ML-DSA-5`, `keyLength: 384` on ML-KEM);
 - the fields name two public-key algorithms (`ECDSA-P-384-RSA-1024`, `ML-DSA-87-SLH-DSA`,
   `ecdh-sha2-nistp256|ecdh-sha2-nistp384` with its two curves, `ECDH-P-384` beside
   `materialAlgorithm: ffdhe2048`, the dataset's own `RSA/ECDSA` alias, or a TLS suite with RSA
-  authentication). A bare curve or EC key beside ECDH or ECDSA, a hybrid's own halves beside it, and
-  hashes and ciphers are no second algorithm;
+  authentication). A bare curve or EC key beside ECDSA, ECDH or MQV (the families the profiles judge
+  by curve) or beside a hybrid with one curve, a hybrid's own halves beside it, and hashes and
+  ciphers are no second algorithm. Beside anything else, such as EdDSA, ECIES or Paillier, EC is a
+  second algorithm;
+- `classicalAlgorithm` names a post-quantum algorithm or a hybrid (`Kyber` or `ML-KEM-1024` beside
+  `SecP384r1MLKEM1024`);
 - they state two curves, including the curve of an IKE group number (`DH19-P384`: group 19 is P-256);
 - a size disagrees with the curve's `bits` (`ellipticCurve: P-384` with `keyLength: 256`), with
   the parameter set (`ML-KEM-1024` with `keyLength: 512`) or with another size, or a curve sits
