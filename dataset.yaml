@@ -255,7 +255,7 @@ families:
     aliases: ["mlkem768x25519", "mlkem768x25519-sha256", "X25519Kyber768", "X25519Kyber768Draft00"]
   - name: "SecP256r1MLKEM768"
     pqc_status: hybrid
-    aliases: ["SecP256r1Kyber768"]
+    aliases: ["SecP256r1Kyber768", "mlkem768nistp256-sha256"]
   - name: "SecP384r1MLKEM1024"
     pqc_status: hybrid
     aliases: ["mlkem1024nistp384-sha384"]
@@ -406,7 +406,7 @@ curves:
     aliases: ["P-224", "secp224r1", "nistp224", "ansip224r1"]
   - name: "nist/P-256"
     class: weierstrass
-    aliases: ["P-256", "secp256r1", "prime256v1", "nistp256", "ansip256r1", "ES256", "SecP256r1MLKEM768", "SecP256r1Kyber768"]
+    aliases: ["P-256", "secp256r1", "prime256v1", "nistp256", "ansip256r1", "ES256", "SecP256r1MLKEM768", "SecP256r1Kyber768", "mlkem768nistp256"]
   - name: "nist/P-384"
     class: weierstrass
     aliases: ["P-384", "secp384r1", "nistp384", "ansip384r1", "ES384", "SecP384r1MLKEM1024", "mlkem1024nistp384"]
@@ -454,7 +454,7 @@ curves:
     aliases: ["B-571", "sect571r1"]
   - name: "secg/secp256k1"
     class: weierstrass
-    aliases: ["secp256k1", "ansip256k1", "ES256K"]
+    aliases: ["secp256k1", "ansip256k1", "ES256K", "P-256K", "ECC_SECG_P256K1"]
   - name: "brainpool/brainpoolP224r1"
     class: weierstrass
     aliases: ["brainpoolP224r1"]

@@ -30,8 +30,9 @@ The dataset version is the module tag (`vX.Y.Z`) and is exposed by `Version()`.
 - SSH composite ML-DSA host key names (`ssh-mldsa44-ed25519`,
   `ssh-mldsa87-p384` and the other `ssh-mldsa*` composites) resolve to
   `Composite-ML-DSA`, and the OpenSSH kex name `mlkem1024nistp384-sha384`
-  resolves to `SecP384r1MLKEM1024`. All are `hybrid`, as before for the SSH
-  names; the kex name was unassessed.
+  resolves to `SecP384r1MLKEM1024`, `mlkem768nistp256-sha256` to
+  `SecP256r1MLKEM768`. All are `hybrid`, as before for the SSH names; the
+  kex names were unassessed.
 
 ### Changed
 

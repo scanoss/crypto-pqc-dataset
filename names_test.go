@@ -34,6 +34,7 @@ func TestHybridNamesHaveTheirRow(t *testing.T) {
 		"ssh-mldsa87-es384":               "Composite-ML-DSA",
 		"ssh-mldsa87-p384":                "Composite-ML-DSA",
 		"mlkem1024nistp384-sha384":        "SecP384r1MLKEM1024",
+		"mlkem768nistp256-sha256":         "SecP256r1MLKEM768",
 		// The hybrid's own elliptic-curve half beside it does not hide it.
 		"ECDSA-ssh-mldsa44-ed25519": "Composite-ML-DSA",
 		"ECDHE-X25519MLKEM768":      "X25519MLKEM768",
