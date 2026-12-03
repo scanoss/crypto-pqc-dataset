@@ -72,7 +72,7 @@ profiles:
     issuer: "NSA"
     title: "Commercial National Security Algorithm Suite 2.0 (CNSS Policy 15, March 2025)"
     citation: "https://media.defense.gov/2026/Dec/01/2004039413/-1/-1/0/CSA_Immediate_Actions_Push_Toward_PQC.PDF"
-    citation_kind: primary
+    citation_kind: secondary
     effective: 2025-03-01
     rules:
       - families: [ML-KEM]
@@ -102,7 +102,7 @@ profiles:
     issuer: "NSA"
     title: "Commercial National Security Algorithm Suite 1.0 (CNSS Policy 15, October 2016)"
     citation: "https://media.defense.gov/2026/Dec/01/2004039413/-1/-1/0/CSA_Immediate_Actions_Push_Toward_PQC.PDF"
-    citation_kind: primary
+    citation_kind: secondary
     effective: 2016-10-01
     rules:
       - families: [ECDSA, ECDH, EC]
