@@ -258,6 +258,7 @@ families:
     aliases: ["SecP256r1Kyber768"]
   - name: "SecP384r1MLKEM1024"
     pqc_status: hybrid
+    aliases: ["mlkem1024nistp384-sha384"]
   - name: "Ascon"
     pqc_status: not_applicable
   - name: "BLAKE3"
@@ -345,6 +346,7 @@ families:
     aliases: ["KitchenSink-ML-KEM-768-X25519", "ML-KEM-1024-P384", "ML-KEM-768-P256", "QSF-ML-KEM-1024-P384", "QSF-ML-KEM-768-P256"]
   - name: "Composite-ML-DSA"
     pqc_status: hybrid
+    aliases: ["ssh-mldsa44-ed25519", "ssh-mldsa44-ed25519@openssh.com", "ssh-mldsa44-es256", "ssh-mldsa65-ed25519", "ssh-mldsa65-es256", "ssh-mldsa87-ed448", "ssh-mldsa87-es384", "ssh-mldsa87-p384"]
   # every CycloneDX 1.7 algorithmFamily value resolves.
   - name: "X3DH"
     pqc_status: vulnerable
