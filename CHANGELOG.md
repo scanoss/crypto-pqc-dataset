@@ -41,7 +41,8 @@ The dataset version is the module tag (`vX.Y.Z`) and is exposed by `Version()`.
 ### Changed
 
 - A compound name is judged by its riskiest part, as before, and a hybrid
-  is recognized only when the whole name is a listed spelling. A compound
+  is recognized only when the whole name, or a whole separator-bounded part
+  of it, is a listed spelling. A compound
   that puts a newly listed hybrid spelling beside a classical algorithm now
   names that classical family: `ECDSA-ssh-mldsa44-ed25519` is `ECDSA`,
   `vulnerable`, where v1.4.0 gave the generic `Hybrid`. No name becomes less
