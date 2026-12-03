@@ -82,6 +82,7 @@ func TestResolveCurveOnProducerNames(t *testing.T) {
 		"x962/prime256v1":                 "nist/P-256",
 		"brainpoolP512t1":                 "brainpool/brainpoolP512t1",
 		"ECDSA-brainpoolP256r1-SHA-256":   "brainpool/brainpoolP256r1",
+		"ECDSA-brainpoolP384r1":           "brainpool/brainpoolP384r1",
 		"BLS12-381 pairing":               "bls/BLS12-381",
 		"BN254 (bn128) pairing":           "bn/bn254",
 		"Edwards25519":                    "other/Ed25519",
