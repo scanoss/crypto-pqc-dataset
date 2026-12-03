@@ -140,7 +140,7 @@ families:
   - name: "ML-DSA"
     pqc_status: safe
     takes_parameter: true
-    aliases: ["DILITHIUM"]
+    aliases: ["DILITHIUM", "HashML-DSA"]
   - name: "ML-KEM"
     pqc_status: safe
     takes_parameter: true
@@ -180,7 +180,7 @@ families:
   - name: "SLH-DSA"
     pqc_status: safe
     takes_parameter: true
-    aliases: ["SLHDSASHA2128F", "SLHDSASHA2128S", "SLHDSASHA2192F", "SLHDSASHA2192S", "SLHDSASHA2256F", "SLHDSASHA2256S", "SLHDSASHAKE128F", "SLHDSASHAKE128S", "SLHDSASHAKE192F", "SLHDSASHAKE192S", "SLHDSASHAKE256F", "SLHDSASHAKE256S", "SPHINCS", "SPHINCSPLUS"]
+    aliases: ["HashSLH-DSA", "SLHDSASHA2128F", "SLHDSASHA2128S", "SLHDSASHA2192F", "SLHDSASHA2192S", "SLHDSASHA2256F", "SLHDSASHA2256S", "SLHDSASHAKE128F", "SLHDSASHAKE128S", "SLHDSASHAKE192F", "SLHDSASHAKE192S", "SLHDSASHAKE256F", "SLHDSASHAKE256S", "SPHINCS", "SPHINCSPLUS"]
   - name: "SM2"
     pqc_status: vulnerable
     kind: dual

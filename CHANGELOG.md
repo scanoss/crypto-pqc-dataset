@@ -42,6 +42,9 @@ The dataset version is the module tag (`vX.Y.Z`) and is exposed by `Version()`.
   family. Any other quantum-vulnerable algorithm still decides the name, as
   before: `RSA-X25519MLKEM768` is `RSA`. No asset of the reference scan
   corpus changes.
+- The FIPS 204 and FIPS 205 pre-hash names `HashML-DSA` and `HashSLH-DSA`
+  (`HashML-DSA-87-SHA512`, `HashSLH-DSA-SHA2-128s`) classify as `ML-DSA`
+  and `SLH-DSA`, `safe`; they classified as `DSA`, `vulnerable`.
 
 ## [1.4.0] - 2026-11-16
 

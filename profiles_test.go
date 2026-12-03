@@ -73,6 +73,7 @@ func TestProfileNSAPP264956(t *testing.T) {
 		{md("algorithmName", "secp256k1"), Disallowed, "other than P-384 or P-521"},
 		{md("algorithmFamily", "EdDSA", "algorithmName", "Ed25519"), Disallowed, "flag EdDSA"},
 		{md("algorithmFamily", "DSA"), Disallowed, "flag DSA"},
+		{md("algorithmName", "HashSLH-DSA-SHA2-128s"), Disallowed, "not approved in CNSA 2.0"},
 		{md("algorithmName", "BLS12-381 pairing"), Disallowed, "pairing-based"},
 		{md("algorithmName", "Groth16"), Disallowed, "pairing-based"},
 		{md("algorithmFamily", "ECDSA", "ellipticCurve", "bn/bn254"), Disallowed, "other than P-384 or P-521"},
@@ -115,6 +116,8 @@ func TestProfileCNSA2(t *testing.T) {
 		{md("algorithmName", "ML-DSA-44"), Disallowed, "ML-KEM-1024 and ML-DSA-87"},
 		{md("algorithmName", "ML-DSA-65"), Disallowed, "ML-KEM-1024 and ML-DSA-87"},
 		{md("algorithmName", "ML-DSA-87"), Approved, "ML-DSA-87 for all classification levels"},
+		{md("algorithmName", "HashML-DSA-87-SHA512"), Approved, "ML-DSA-87 for all classification levels"},
+		{md("algorithmName", "HashML-DSA-44-SHA512"), Disallowed, "ML-KEM-1024 and ML-DSA-87"},
 		{md("algorithmFamily", "ML-DSA"), Unverified, "ML-DSA-87"},
 		{md("algorithmName", "XMSS"), Approved, "LMS and XMSS"},
 		{md("algorithmName", "SLH-DSA-SHA2-128s"), Disallowed, "ML-KEM-1024 and ML-DSA-87"},
@@ -203,6 +206,7 @@ func TestProfileNISTSP800131A(t *testing.T) {
 		{md("algorithmFamily", "DH", "algorithmName", "DH2"), Disallowed, "below 112 bits"},
 		{md("algorithmName", "ML-KEM-768"), Approved, "Sec. 8"},
 		{md("algorithmName", "ML-DSA-65"), Approved, "Table 3"},
+		{md("algorithmName", "HashML-DSA-44-SHA512"), Approved, "Table 3"},
 	})
 }
 

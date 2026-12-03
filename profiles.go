@@ -13,6 +13,7 @@ import (
 	"regexp"
 	"slices"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -164,12 +165,32 @@ func firstResolved[T any](metadata map[string]string, keys []string, resolve fun
 // family, then the parameter set of a post-quantum family.
 func parameterOf(metadata map[string]string, f Family) int {
 	for _, key := range familySources {
-		if named, p, found := Resolve(metadata[key]); found && p > 0 && named.Name == f.Name {
+		if p := parameterIn(metadata[key], f); p > 0 {
 			return p
 		}
 	}
 	if f.PQCStatus == Safe {
 		return positive(metadata["algorithmParameterSetIdentifier"])
+	}
+	return 0
+}
+
+// parameterIn reads the parameter of the family from a name, whole or from
+// a run of its parts, so "HashML-DSA-87-SHA512" keeps its 87.
+func parameterIn(name string, f Family) int {
+	if named, p, found := Resolve(name); found {
+		if named.Name == f.Name {
+			return p
+		}
+		return 0
+	}
+	parts := splitName(name)
+	for i := range parts {
+		for j := len(parts); j > i; j-- {
+			if named, p, found := Resolve(strings.Join(parts[i:j], "-")); found && p > 0 && named.Name == f.Name {
+				return p
+			}
+		}
 	}
 	return 0
 }

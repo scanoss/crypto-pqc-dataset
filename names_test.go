@@ -46,6 +46,28 @@ func TestHybridNamesHaveTheirRow(t *testing.T) {
 	}
 }
 
+// FIPS 204 and FIPS 205 pre-hash names are ML-DSA and SLH-DSA, never DSA,
+// and keep their parameter set.
+func TestPreHashNamesArePostQuantum(t *testing.T) {
+	for name, want := range map[string]struct {
+		family    string
+		parameter int
+	}{
+		"HashML-DSA":                    {"ML-DSA", 0},
+		"HashML-DSA-44-SHA512":          {"ML-DSA", 44},
+		"HashML-DSA-87":                 {"ML-DSA", 87},
+		"ML-DSA-87-SHA512":              {"ML-DSA", 87},
+		"id-ml-dsa-87":                  {"ML-DSA", 87},
+		"id-hash-ml-dsa-87-with-sha512": {"ML-DSA", 87},
+		"HashSLH-DSA-SHA2-128s":         {"SLH-DSA", 0},
+	} {
+		a, ok := AssetFromMetadata(map[string]string{"algorithmName": name})
+		if !ok || a.Family.Name != want.family || a.Family.PQCStatus != Safe || a.Parameter != want.parameter {
+			t.Errorf("%q = %s %s parameter %d, %v; want %s safe parameter %d", name, a.Family.Name, a.Family.PQCStatus, a.Parameter, ok, want.family, want.parameter)
+		}
+	}
+}
+
 // A different quantum-vulnerable algorithm beside a hybrid decides the name,
 // as in v1.4.0: an RSA signature next to a hybrid KEM is still RSA.
 func TestUnrelatedVulnerablePartBeatsAHybrid(t *testing.T) {
