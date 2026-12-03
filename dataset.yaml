@@ -252,12 +252,15 @@ families:
     aliases: ["sntrup761x25519", "sntrup761x25519-sha512"]
   - name: "X25519MLKEM768"
     pqc_status: hybrid
+    curve: other/Curve25519
     aliases: ["mlkem768x25519", "mlkem768x25519-sha256", "X25519Kyber768", "X25519Kyber768Draft00"]
   - name: "SecP256r1MLKEM768"
     pqc_status: hybrid
+    curve: nist/P-256
     aliases: ["SecP256r1Kyber768", "mlkem768nistp256-sha256"]
   - name: "SecP384r1MLKEM1024"
     pqc_status: hybrid
+    curve: nist/P-384
     aliases: ["mlkem1024nistp384-sha384"]
   - name: "Ascon"
     pqc_status: not_applicable
@@ -395,8 +398,8 @@ families:
 # class is the curve's form, or pairing-friendly for a curve built for
 # pairings (whatever its form), since that is what a policy asks about.
 # ResolveCurve also finds an alias that is a whole part of a compound
-# algorithm name; a name that glues a curve to another word, as in
-# X25519MLKEM768, is listed whole.
+# algorithm name, never inside a hybrid's spelling: a hybrid names its
+# classical curve with curve: on its family row.
 curves:
   - name: "nist/P-192"
     class: weierstrass
@@ -406,10 +409,10 @@ curves:
     aliases: ["P-224", "secp224r1", "nistp224", "ansip224r1"]
   - name: "nist/P-256"
     class: weierstrass
-    aliases: ["P-256", "secp256r1", "prime256v1", "nistp256", "ansip256r1", "ES256", "SecP256r1MLKEM768", "SecP256r1Kyber768", "mlkem768nistp256"]
+    aliases: ["P-256", "secp256r1", "prime256v1", "nistp256", "ansip256r1", "ES256"]
   - name: "nist/P-384"
     class: weierstrass
-    aliases: ["P-384", "secp384r1", "nistp384", "ansip384r1", "ES384", "SecP384r1MLKEM1024", "mlkem1024nistp384"]
+    aliases: ["P-384", "secp384r1", "nistp384", "ansip384r1", "ES384"]
   - name: "nist/P-521"
     class: weierstrass
     aliases: ["P-521", "secp521r1", "nistp521", "ansip521r1", "ES512"]
@@ -490,7 +493,7 @@ curves:
     aliases: ["SM2", "curveSM2", "sm2p256v1"]
   - name: "other/Curve25519"
     class: montgomery
-    aliases: ["Curve25519", "X25519", "X25519MLKEM768", "X25519Kyber768", "X25519Kyber768Draft00", "mlkem768x25519", "sntrup761x25519", "crypto_box", "crypto_box-XSalsa20Poly1305", "crypto_box-XChaCha20Poly1305"]
+    aliases: ["Curve25519", "X25519", "crypto_box", "crypto_box-XSalsa20Poly1305", "crypto_box-XChaCha20Poly1305"]
   - name: "other/Curve448"
     class: montgomery
     aliases: ["Curve448", "X448"]

@@ -5,6 +5,7 @@ package pqcdataset
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 )
 
@@ -114,18 +115,59 @@ func validDHGroup(g DHGroup) error {
 // "ECDSA-SHA384" is the hash size. A compound name whose algorithm has no
 // curve, such as "RSA-P-384", gives none.
 func ResolveCurve(spelling string) (Curve, bool) {
-	curves := mustLoad().curves
-	if i, ok := curves.index[normalize(spelling)]; ok {
-		return curves.rows[i].clone(), true
+	d := mustLoad()
+	if i, ok := d.curves.index[normalize(spelling)]; ok {
+		return d.curves.rows[i].clone(), true
 	}
 	if f, ok := Classify(map[string]string{"algorithmName": spelling}); ok && !mayHaveCurve(f) {
 		return Curve{}, false
 	}
-	c, ok := curves.lookup(spelling)
-	if !ok {
+	found := d.curvesIn(spelling)
+	if len(found) == 0 {
 		return Curve{}, false
 	}
-	return c.clone(), true
+	return found[0].clone(), true
+}
+
+// curvesIn lists the distinct curves a name spells as whole runs of its
+// parts, in order. A run inside a hybrid's spelling is skipped: the P384 in
+// "ssh-mldsa87-p384" belongs to the hybrid, which names its curve itself.
+func (d *dataset) curvesIn(name string) []Curve {
+	parts := splitName(name)
+	inHybrid := d.hybridParts(parts)
+	var out []Curve
+	for i := 0; i < len(parts); {
+		j := min(len(parts), i+d.curves.maxParts)
+		for ; j > i; j-- {
+			if slices.Contains(inHybrid[i:j], true) {
+				continue
+			}
+			if k, ok := d.curves.index[normalize(strings.Join(parts[i:j], "-"))]; ok {
+				if c := d.curves.rows[k]; !slices.ContainsFunc(out, func(o Curve) bool { return o.Name == c.Name }) {
+					out = append(out, c)
+				}
+				break
+			}
+		}
+		i = max(j, i+1)
+	}
+	return out
+}
+
+// hybridParts marks the parts that belong to a run spelling a hybrid.
+func (d *dataset) hybridParts(parts []string) []bool {
+	inHybrid := make([]bool, len(parts))
+	for i := range parts {
+		for j := min(len(parts), i+d.maxParts); j > i; j-- {
+			if f, ok := d.index[normalize(strings.Join(parts[i:j], "-"))]; ok && f.PQCStatus == Hybrid {
+				for k := i; k < j; k++ {
+					inHybrid[k] = true
+				}
+				break
+			}
+		}
+	}
+	return inHybrid
 }
 
 // mayHaveCurve reports whether a family can name an elliptic curve: a

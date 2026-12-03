@@ -166,7 +166,9 @@ symmetric key sizes and hash sizes are not judged yet.
 
 `AssetFromMetadata` uses the family `Classify` gives, then reads:
 
-- **Curve:** `ellipticCurve`, then `materialCurve` (a key's curve), then the algorithm names, through `ResolveCurve`. Never
+- **Curve:** `ellipticCurve`, then `materialCurve` (a key's curve). Then a hybrid takes the curve its row
+  names, and any other family reads the algorithm names through `ResolveCurve`, which skips every
+  part of a hybrid's spelling, so `ECDSA-SecP384r1MLKEM1024` has no curve. Never
   `algorithmParameterSetIdentifier`, which is the hash size on `ECDSA-SHA384`.
 - **DH group:** the algorithm names, through `ResolveDHGroup`.
 - **Parameter:** the trailing number of a name of the same family (`ML-KEM-768`), then
@@ -205,6 +207,7 @@ The data lives in [`dataset.yaml`](dataset.yaml) and is embedded at build time.
 | `families[].takes_parameter` | Whether a trailing number is a parameter, such as a key size. |
 | `families[].deadlines` | Keys of `deadlines` entries, at most one per source; a family gets only the schedules its source states for it. |
 | `families[].kind` | Vulnerable families only: `signature`, `key-agreement` or `dual`, what the family is used for. The migration path falls back to it when a finding does not say its operation. |
+| `families[].curve` | Hybrids only: the registry curve of the classical half, such as `nist/P-384` on `SecP384r1MLKEM1024`. A hybrid's spelling is never a curve alias. |
 | `curves[].name` | The CycloneDX 1.7 `ellipticCurve` spelling, such as `nist/P-256`. |
 | `curves[].class` | `weierstrass`, `montgomery`, `edwards`, or `pairing-friendly` for a curve built for pairings. |
 | `curves[].aliases` | Other spellings: SECG, X9.62, SSH, JOSE and library names. |

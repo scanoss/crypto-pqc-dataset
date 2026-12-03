@@ -67,6 +67,9 @@ type Family struct {
 	Deadlines []Deadline
 	// Kind is set on vulnerable families only: what the family is used for.
 	Kind Kind
+	// Curve is set on a hybrid whose classical half is one named curve, such
+	// as nist/P-384 on SecP384r1MLKEM1024.
+	Curve string
 }
 
 // Kind is what a vulnerable family is used for. It decides the migration path
@@ -98,6 +101,7 @@ type familyRow struct {
 	Aliases        []string `yaml:"aliases"`
 	Deadlines      []string `yaml:"deadlines"`
 	Kind           Kind     `yaml:"kind"`
+	Curve          string   `yaml:"curve"`
 }
 
 // semver is the X.Y.Z form the release tag and Version share.
@@ -186,6 +190,12 @@ func (d *dataset) parseRegistries(file datasetFile) error {
 	if d.dhGroups, err = newRegistry(file.DHGroups, DHGroup.spellings); err != nil {
 		return fmt.Errorf("dh groups: %w", err)
 	}
+	for i := range d.Families {
+		f := &d.Families[i]
+		if c, ok := d.curves.index[normalize(f.Curve)]; f.Curve != "" && (!ok || d.curves.rows[c].Name != f.Curve) {
+			return fmt.Errorf("family %s: unknown curve %q (use the registry name)", f.Name, f.Curve)
+		}
+	}
 	return nil
 }
 
@@ -203,7 +213,10 @@ func (row familyRow) family(file datasetFile) (Family, error) {
 	case row.PQCStatus != Vulnerable && row.Kind != "":
 		return Family{}, fmt.Errorf("kind %q on a family that is not vulnerable", row.Kind)
 	}
-	f := Family{Name: row.Name, PQCStatus: row.PQCStatus, TakesParameter: row.TakesParameter, Aliases: row.Aliases, Kind: row.Kind}
+	if row.Curve != "" && row.PQCStatus != Hybrid {
+		return Family{}, fmt.Errorf("curve %q on a family that is not a hybrid", row.Curve)
+	}
+	f := Family{Name: row.Name, PQCStatus: row.PQCStatus, TakesParameter: row.TakesParameter, Aliases: row.Aliases, Kind: row.Kind, Curve: row.Curve}
 	for _, key := range row.Deadlines {
 		d, ok := file.Deadlines[key]
 		if !ok {

@@ -136,7 +136,7 @@ func AssetFromMetadata(metadata map[string]string) (Asset, bool) {
 		return Asset{}, false
 	}
 	a := Asset{Family: f, Name: metadata["algorithmName"]}
-	a.Curve = firstResolved(metadata, append([]string{"ellipticCurve", "materialCurve", "curve"}, familySources...), ResolveCurve)
+	a.Curve = curveOf(metadata, f)
 	a.DHGroup = firstResolved(metadata, familySources, ResolveDHGroup)
 	a.Parameter = parameterOf(metadata, f)
 	a.KeyBits = positive(metadata["keyLength"])
@@ -147,6 +147,20 @@ func AssetFromMetadata(metadata map[string]string) (Asset, bool) {
 		a.Classical = classical
 	}
 	return a, true
+}
+
+// curveOf reads a typed curve field first. A hybrid then takes the curve its
+// row names; any other family reads its algorithm names, never borrowing a
+// curve from a hybrid spelling beside it.
+func curveOf(metadata map[string]string, f Family) Curve {
+	if c := firstResolved(metadata, []string{"ellipticCurve", "materialCurve", "curve"}, ResolveCurve); c.Name != "" {
+		return c
+	}
+	if f.PQCStatus == Hybrid {
+		c, _ := ResolveCurve(f.Curve)
+		return c
+	}
+	return firstResolved(metadata, familySources, ResolveCurve)
 }
 
 func firstResolved[T any](metadata map[string]string, keys []string, resolve func(string) (T, bool)) T {

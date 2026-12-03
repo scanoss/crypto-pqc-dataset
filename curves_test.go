@@ -60,46 +60,59 @@ func TestResolveCurveOnProducerNames(t *testing.T) {
 		"nist/P-256":                   "nist/P-256",
 		"secp256r1":                    "nist/P-256",
 		// Library and protocol spellings.
-		"NID_X9_62_prime256v1":            "nist/P-256",
-		"NID_secp384r1":                   "nist/P-384",
-		"ECCurve.NamedCurves.nistP256":    "nist/P-256",
-		"ecdsa-sha2-nistp384":             "nist/P-384",
-		"ecdh-sha2-nistp521":              "nist/P-521",
-		"ECDH-X25519":                     "other/Curve25519",
-		"curve25519-sha256":               "other/Curve25519",
-		"X25519MLKEM768":                  "other/Curve25519",
-		"mlkem768x25519-sha256":           "other/Curve25519",
-		"SecP384r1MLKEM1024":              "nist/P-384",
-		"mlkem1024nistp384-sha384":        "nist/P-384",
-		"ES256":                           "nist/P-256",
-		"ES256K":                          "secg/secp256k1",
-		"P-256K":                          "secg/secp256k1",
-		"ECC_SECG_P256K1":                 "secg/secp256k1",
-		"ECC_NIST_P256":                   "nist/P-256",
-		"ECC_NIST_P384":                   "nist/P-384",
-		"ECC_NIST_P521":                   "nist/P-521",
-		"mlkem768nistp256-sha256":         "nist/P-256",
-		"secg/secp256k1":                  "secg/secp256k1",
-		"brainpoolP384r1tls13":            "brainpool/brainpoolP384r1",
-		"brainpoolP256r1":                 "brainpool/brainpoolP256r1",
-		"prime239v1":                      "x962/prime239v1",
-		"prime192v3":                      "x962/prime192v3",
-		"prime192v1":                      "nist/P-192",
-		"x962/prime256v1":                 "nist/P-256",
-		"brainpoolP512t1":                 "brainpool/brainpoolP512t1",
-		"ECDSA-brainpoolP256r1-SHA-256":   "brainpool/brainpoolP256r1",
-		"ECDSA-brainpoolP384r1":           "brainpool/brainpoolP384r1",
-		"BLS12-381 pairing":               "bls/BLS12-381",
-		"BN254 (bn128) pairing":           "bn/bn254",
-		"Edwards25519":                    "other/Ed25519",
-		"crypto_box-XSalsa20Poly1305":     "other/Curve25519",
-		"crypto_box_seal":                 "other/Curve25519",
-		"crypto_sign_detached":            "other/Ed25519",
-		"ssh-mldsa87-p384":                "nist/P-384",
-		"ssh-mldsa44-ed25519@openssh.com": "other/Ed25519",
+		"NID_X9_62_prime256v1":          "nist/P-256",
+		"NID_secp384r1":                 "nist/P-384",
+		"ECCurve.NamedCurves.nistP256":  "nist/P-256",
+		"ecdsa-sha2-nistp384":           "nist/P-384",
+		"ecdh-sha2-nistp521":            "nist/P-521",
+		"ECDH-X25519":                   "other/Curve25519",
+		"curve25519-sha256":             "other/Curve25519",
+		"ES256":                         "nist/P-256",
+		"ES256K":                        "secg/secp256k1",
+		"P-256K":                        "secg/secp256k1",
+		"ECC_SECG_P256K1":               "secg/secp256k1",
+		"ECC_NIST_P256":                 "nist/P-256",
+		"ECC_NIST_P384":                 "nist/P-384",
+		"ECC_NIST_P521":                 "nist/P-521",
+		"secg/secp256k1":                "secg/secp256k1",
+		"brainpoolP384r1tls13":          "brainpool/brainpoolP384r1",
+		"brainpoolP256r1":               "brainpool/brainpoolP256r1",
+		"prime239v1":                    "x962/prime239v1",
+		"prime192v3":                    "x962/prime192v3",
+		"prime192v1":                    "nist/P-192",
+		"x962/prime256v1":               "nist/P-256",
+		"brainpoolP512t1":               "brainpool/brainpoolP512t1",
+		"ECDSA-brainpoolP256r1-SHA-256": "brainpool/brainpoolP256r1",
+		"ECDSA-brainpoolP384r1":         "brainpool/brainpoolP384r1",
+		"BLS12-381 pairing":             "bls/BLS12-381",
+		"BN254 (bn128) pairing":         "bn/bn254",
+		"Edwards25519":                  "other/Ed25519",
+		"crypto_box-XSalsa20Poly1305":   "other/Curve25519",
+		"crypto_box_seal":               "other/Curve25519",
+		"crypto_sign_detached":          "other/Ed25519",
 	} {
 		if got, ok := ResolveCurve(name); !ok || got.Name != want {
 			t.Errorf("ResolveCurve(%q) = %q, %v; want %q", name, got.Name, ok, want)
+		}
+	}
+}
+
+// A hybrid's spelling is no curve, and a curve-looking part inside it ("p384"
+// in ssh-mldsa87-p384) belongs to the hybrid. The hybrid's row names its
+// classical curve instead.
+func TestAHybridSpellingIsNoCurve(t *testing.T) {
+	for _, name := range []string{
+		"X25519MLKEM768", "mlkem768x25519-sha256", "SecP384r1MLKEM1024", "mlkem1024nistp384-sha384",
+		"mlkem768nistp256-sha256", "ssh-mldsa87-p384", "ssh-mldsa44-ed25519@openssh.com", "ML-KEM-1024-P384",
+		"ECDSA-SecP384r1MLKEM1024", "ECDSA-ssh-mldsa87-p384", "ECDSA-ML-KEM-1024-P384", "ECDSA-mlkem1024nistp384-sha384",
+	} {
+		if c, ok := ResolveCurve(name); ok {
+			t.Errorf("ResolveCurve(%q) = %q; want no curve", name, c.Name)
+		}
+	}
+	for name, curve := range map[string]string{"X25519MLKEM768": "other/Curve25519", "SecP256r1MLKEM768": "nist/P-256", "SecP384r1MLKEM1024": "nist/P-384"} {
+		if f, _, _ := Resolve(name); f.Curve != curve {
+			t.Errorf("%s names curve %q, want %q", name, f.Curve, curve)
 		}
 	}
 }

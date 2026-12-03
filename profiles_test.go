@@ -62,6 +62,10 @@ func verdictOf(vs []Verdict, id string) (Verdict, bool) {
 func TestProfileNSAPP264956(t *testing.T) {
 	checkProfile(t, "nsa-pp-26-4956", []profileCase{
 		{md("algorithmFamily", "ECDSA", "algorithmName", "ECDSA-P-256-SHA-256"), Disallowed, "other than P-384 or P-521"},
+		{md("algorithmName", "ECDSA-SecP384r1MLKEM1024"), Unverified, "other than P-384 or P-521"},
+		{md("algorithmName", "ECDSA-ssh-mldsa87-p384"), Unverified, "other than P-384 or P-521"},
+		{md("algorithmName", "ECDSA-ML-KEM-1024-P384"), Unverified, "other than P-384 or P-521"},
+		{md("algorithmName", "EdDSA-SecP384r1MLKEM1024"), Disallowed, "flag EdDSA"},
 		{md("algorithmFamily", "ECDH", "algorithmName", "secp384r1"), Approved, "other than P-384 or P-521"},
 		{md("algorithmFamily", "ECDSA", "ellipticCurve", "nist/P-521"), Approved, "other than P-384 or P-521"},
 		{md("algorithmName", "P-384"), Unverified, "does not say which use"},

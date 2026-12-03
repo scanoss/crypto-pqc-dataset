@@ -22,7 +22,10 @@ The dataset version is the module tag (`vX.Y.Z`) and is exposed by `Version()`.
 - A curve registry (`curves:` in `dataset.yaml`, CycloneDX 1.7 spellings)
   and `ResolveCurve`, which also finds a curve inside a compound name such as
   `ECDSA-P-256-SHA-256`, `Curve25519-XSalsa20-Poly1305` or `X25519MLKEM768`,
-  and never reads the hash size in `ECDSA-SHA384` as a curve.
+  and never reads the hash size in `ECDSA-SHA384` as a curve. A hybrid's
+  spelling is never a curve: the hybrid rows `X25519MLKEM768`,
+  `SecP256r1MLKEM768` and `SecP384r1MLKEM1024` name their classical curve
+  in a new `Family.Curve` field instead.
 - Finite-field Diffie-Hellman groups (`dh_groups:`): RFC 7919 `ffdhe2048` to
   `ffdhe8192`, RFC 3526 MODP groups 5 and 14 to 18, RFC 2409 groups 1 and 2
   and RFC 5114 groups 22 to 24, with their modulus sizes and the SSH kex
