@@ -10,6 +10,23 @@ The dataset version is the module tag (`vX.Y.Z`) and is exposed by `Version()`.
 
 ### Added
 
+- Classification profiles in `profiles.yaml`, one per published list:
+  `nsa-pp-26-4956`, `cnsa-2.0`, `cnsa-1.0`, `nist-ir-8547` and
+  `nist-sp800-131a-r3`. `Assess(asset)` gives one `Verdict` per profile that
+  covers the asset's family: `approved`, `deprecated` (with its dates),
+  `disallowed`, or `unverified` when the deciding rule needs a fact the
+  finding lacks, such as the curve of an ECDSA key. Every rule cites the
+  clause it encodes. Changing a list is a YAML edit and a table test.
+  `AssetFromMetadata` builds the `Asset` from producer metadata and
+  `Profiles()` lists the profiles. `Classify` and `pqc_status` are unchanged.
+- A curve registry (`curves:` in `dataset.yaml`, CycloneDX 1.7 spellings)
+  and `ResolveCurve`, which also finds a curve inside a compound name such as
+  `ECDSA-P-256-SHA-256`, `Curve25519-XSalsa20-Poly1305` or `X25519MLKEM768`,
+  and never reads the hash size in `ECDSA-SHA384` as a curve.
+- Finite-field Diffie-Hellman groups (`dh_groups:`): RFC 7919 `ffdhe2048` to
+  `ffdhe8192`, RFC 3526 MODP groups 5 and 14 to 18, RFC 2409 groups 1 and 2
+  and RFC 5114 groups 22 to 24, with their modulus sizes and the SSH kex
+  names that use them, and `ResolveDHGroup`.
 - SSH composite ML-DSA host key names (`ssh-mldsa44-ed25519`,
   `ssh-mldsa87-p384` and the other `ssh-mldsa*` composites) resolve to
   `Composite-ML-DSA`, and the OpenSSH kex name `mlkem1024nistp384-sha384`
