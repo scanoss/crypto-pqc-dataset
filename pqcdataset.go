@@ -87,6 +87,8 @@ type datasetFile struct {
 	SourceVintage string              `yaml:"source_vintage"`
 	Deadlines     map[string]Deadline `yaml:"deadlines"`
 	Families      []familyRow         `yaml:"families"`
+	Curves        []Curve             `yaml:"curves"`
+	DHGroups      []DHGroup           `yaml:"dh_groups"`
 }
 
 type familyRow struct {
@@ -113,6 +115,9 @@ type dataset struct {
 	// maxParts is the most parts any spelling splits into, which bounds the
 	// runs classifyCompound tries.
 	maxParts int
+
+	curves   *registry[Curve]
+	dhGroups *registry[DHGroup]
 }
 
 //go:embed dataset.yaml
@@ -157,7 +162,31 @@ func parse(b []byte) (*dataset, error) {
 			d.maxParts = max(d.maxParts, len(splitName(spelling)))
 		}
 	}
+	if err := d.parseRegistries(file); err != nil {
+		return nil, fmt.Errorf("pqcdataset: %w", err)
+	}
 	return d, nil
+}
+
+func (d *dataset) parseRegistries(file datasetFile) error {
+	for _, c := range file.Curves {
+		if err := validCurve(c); err != nil {
+			return err
+		}
+	}
+	for _, g := range file.DHGroups {
+		if err := validDHGroup(g); err != nil {
+			return err
+		}
+	}
+	var err error
+	if d.curves, err = newRegistry(file.Curves, Curve.spellings, true); err != nil {
+		return fmt.Errorf("curves: %w", err)
+	}
+	if d.dhGroups, err = newRegistry(file.DHGroups, DHGroup.spellings, false); err != nil {
+		return fmt.Errorf("dh groups: %w", err)
+	}
+	return nil
 }
 
 // family validates one row and resolves its deadline keys.
