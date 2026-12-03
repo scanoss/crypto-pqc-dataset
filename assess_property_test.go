@@ -34,6 +34,10 @@ const (
 	e255 = "other/Ed25519"
 )
 
+// curveless are the finite-field and post-quantum algorithms: no curve, one
+// size or parameter set.
+var curveless = map[string]bool{"RSA": true, "DSA": true, "DH": true, "ML-KEM": true, "ML-DSA": true, "SLH-DSA": true, "LMS": true}
+
 // curveBits is the key size a size field beside each curve must state.
 var curveBits = map[string]int{p256: 256, p384: 384, p521: 521, c255: 256, c448: 448, e255: 256}
 
@@ -298,7 +302,7 @@ func oneFactSet(s *sample) string {
 				return fmt.Sprintf("%d beside %s", n, alg)
 			}
 		}
-	case alg == "RSA" || alg == "DSA" || alg == "DH" || alg == "ML-KEM" || alg == "ML-DSA" || alg == "SLH-DSA" || alg == "LMS":
+	case curveless[alg]:
 		if len(s.curves) > 0 {
 			return "a curve beside " + alg
 		}
