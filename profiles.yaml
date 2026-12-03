@@ -67,6 +67,7 @@ profiles:
         outcome: approved
         clause: "Appendix Table I (CNSA 2.0): LMS and XMSS for signing firmware and software, all parameters"
       - families: [SecP384r1MLKEM1024]
+        curves: [nist/P-384]
         outcome: approved
         clause: "Action 2: hybrid key exchange per RFC 10024; ML-KEM-1024 (Table I) with P-384 (Table II)"
       - statuses: [safe, hybrid]
@@ -197,9 +198,14 @@ profiles:
       - families: [ML-DSA, SLH-DSA, LMS, XMSS]
         outcome: approved
         clause: "Table 3: ML-DSA, SLH-DSA, LMS/HSS and XMSS/XMSS^MT"
-      - families: [SecP256r1MLKEM768, SecP384r1MLKEM1024]
+      - families: [SecP256r1MLKEM768]
+        curves: [nist/P-256]
         outcome: approved
-        clause: "Sec. 3.2.1: NIST currently allows the SP 800-56C composite of a shared secret from SP 800-56A (here ECDH on P-256 or P-384) and one from another scheme"
+        clause: "Sec. 3.2.1: NIST currently allows the SP 800-56C composite of a shared secret from SP 800-56A (here ECDH on P-256) and one from another scheme"
+      - families: [SecP384r1MLKEM1024]
+        curves: [nist/P-384]
+        outcome: approved
+        clause: "Sec. 3.2.1: NIST currently allows the SP 800-56C composite of a shared secret from SP 800-56A (here ECDH on P-384) and one from another scheme"
 
   - id: nist-sp800-131a-r3
     issuer: "NIST"

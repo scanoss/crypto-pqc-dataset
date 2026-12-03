@@ -164,18 +164,42 @@ symmetric key sizes and hash sizes are not judged yet.
 
 ### Facts an asset carries
 
-`AssetFromMetadata` uses the family `Classify` gives, then reads:
+`AssetFromMetadata` uses the family `Classify` gives. It reads facts only from the asset's own
+fields: `algorithmFamily`, `materialAlgorithm`, `algorithmName`, `ellipticCurve`, `materialCurve`,
+`curve`, `keyLength`, `materialSize` and, for a post-quantum family, `algorithmParameterSetIdentifier`.
+`certificateAlgorithm` and `signatureAlgorithm` name other assets and never give this one a curve
+or a size. It gathers every fact from every own field first, and a fact is known only when all of
+them agree; any disagreement leaves it unknown, and a verdict that needs it is `unverified`.
 
-- **Curve:** `ellipticCurve`, then `materialCurve` (a key's curve). Then a hybrid takes the curve its row
-  names, and any other family reads the algorithm names through `ResolveCurve`, which skips every
-  part of a hybrid's spelling, so `ECDSA-SecP384r1MLKEM1024` has no curve. A name, or a set of
-  names, that spells two different curves has no curve: `ECDSA-P-256-P-384` is unverified. Never
+- **Curve:** each curve field must be one curve's spelling (`P-384`, `secp384r1`, `nist/P-384`).
+  Each name states the curves it spells (`ECDSA-P-384`). A hybrid's row curve counts only when the
+  asset is that hybrid: `SecP384r1MLKEM1024` states P-384, but its curve is no fact about an ECDSA
+  key. `ECDSA` with `ellipticCurve: P-384` and `materialCurve: P-256`, `X25519` with
+  `ellipticCurve: P-384`, and `ECDSA-P-256-P-384` all have no curve. Never
   `algorithmParameterSetIdentifier`, which is the hash size on `ECDSA-SHA384`.
-- **DH group:** the algorithm names, through `ResolveDHGroup`.
-- **Parameter:** the trailing number of a name of the same family (`ML-KEM-768`), then
-  `algorithmParameterSetIdentifier` for a post-quantum family only.
-- **Key size:** `keyLength`, then `materialSize`, then the DH group's modulus. Never a number in
-  the name: the 256 in `RSA-OAEP-256` is the hash.
+- **DH group and key size:** `keyLength`, `materialSize` and, on DH only, the groups the names
+  spell. `RSA-ffdhe4096` has no key size; `ffdhe2048-ffdhe4096` has neither group nor size. A
+  number in the name never gives the size (the 256 in `RSA-OAEP-256` is the hash), but one that
+  differs from the size fields leaves it unknown: `RSA-2048` with `keyLength: 4096`.
+- **Parameter:** the trailing number of a name of the same family (`ML-KEM-768`), and
+  `algorithmParameterSetIdentifier` for a post-quantum family. A name that gives another
+  post-quantum family a parameter (`ML-DSA-87` beside ML-KEM) leaves it unknown.
+
+### Names that hold several algorithms
+
+An SSH or TLS list (`ecdh-sha2-nistp384,mlkem768x25519-sha256`, split on `,`, `;` and `:`), a
+hybrid beside another algorithm (`ECDSA-P521-X25519MLKEM768`) and an own field that names another
+family (`algorithmFamily: ECDSA` with `materialAlgorithm: SecP384r1MLKEM1024`) give the asset
+`Parts`, each judged on its own name with the asset's curve and size fields. Each profile gives the
+least favorable verdict across the asset and its parts, ranked `disallowed`, `unverified`,
+`deprecated`, `approved`, the earlier date first. A profile approves only when it approves every
+part; one that approves some and does not judge another, as CNSA 1.0 and ML-KEM, gives no verdict.
+A part that names no known algorithm (`ext-info-c`) or only a hash or a cipher is not judged. Two
+names that refine one algorithm are not parts: `ML-KEM` beside its hybrid, or a bare curve beside
+ECDH or ECDSA.
+
+The asset itself is judged too, so a list whose entries are each approved but name different curves
+(`ecdh-sha2-nistp384,ecdh-sha2-nistp521`) is `unverified`: the list as a whole states two curves.
 
 ### Changing a list
 

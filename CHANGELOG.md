@@ -19,10 +19,21 @@ The dataset version is the module tag (`vX.Y.Z`) and is exposed by `Version()`.
   clause it encodes. Changing a list is a YAML edit and a table test.
   `AssetFromMetadata` builds the `Asset` from producer metadata and
   `Profiles()` lists the profiles. `Classify` and `pqc_status` are unchanged.
+- `AssetFromMetadata` reads a curve, a key size and a parameter set only from
+  the asset's own fields, never from `certificateAlgorithm` or
+  `signatureAlgorithm`, and only when every own field that states the fact
+  agrees: two curves, a curve field that contradicts the name, or a key size
+  that contradicts a DH group leave the fact unknown and the verdict
+  `unverified`. A DH group sizes a DH key only, so `RSA-ffdhe4096` has no key
+  size. A curve field must be one curve's spelling, and a hybrid's classical
+  curve is a fact only about that hybrid.
+- `Asset.Parts`: the entries of an SSH or TLS list, a hybrid beside another
+  algorithm, and an own field naming another family. `Assess` gives each
+  profile's least favorable verdict across the asset and its parts and
+  approves only when the profile approves every part.
 - A curve registry (`curves:` in `dataset.yaml`, CycloneDX 1.7 spellings)
   and `ResolveCurve`, which also finds a curve inside a compound name such as
-  `ECDSA-P-256-SHA-256`, `Curve25519-XSalsa20-Poly1305` or `X25519MLKEM768`,
-  and never reads the hash size in `ECDSA-SHA384` as a curve. A hybrid's
+  `ECDSA-P-256-SHA-256` or `Curve25519-XSalsa20-Poly1305`, and never reads the hash size in `ECDSA-SHA384` as a curve. A hybrid's
   spelling is never a curve: the hybrid rows `X25519MLKEM768`,
   `SecP256r1MLKEM768` and `SecP384r1MLKEM1024` name their classical curve
   in a new `Family.Curve` field instead. A name that spells two different

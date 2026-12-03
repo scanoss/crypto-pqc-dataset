@@ -63,11 +63,11 @@ func TestProfileNSAPP264956(t *testing.T) {
 	checkProfile(t, "nsa-pp-26-4956", []profileCase{
 		{md("algorithmFamily", "ECDSA", "algorithmName", "ECDSA-P-256-SHA-256"), Disallowed, "other than P-384 or P-521"},
 		{md("algorithmName", "ECDSA-SecP384r1MLKEM1024"), Unverified, "other than P-384 or P-521"},
-		{md("algorithmName", "ECDSA-ssh-mldsa87-p384"), Unverified, "other than P-384 or P-521"},
-		{md("algorithmName", "ECDSA-ML-KEM-1024-P384"), Unverified, "other than P-384 or P-521"},
+		{md("algorithmName", "ECDSA-ssh-mldsa87-p384"), Disallowed, "not approved in CNSA 2.0 or CNSA 1.0"},
+		{md("algorithmName", "ECDSA-ML-KEM-1024-P384"), Disallowed, "not approved in CNSA 2.0 or CNSA 1.0"},
 		{md("algorithmName", "ECDSA-P-256-P-384"), Unverified, "other than P-384 or P-521"},
 		{md("algorithmName", "ECDSA-SecP384r1MLKEM1024-P-256"), Disallowed, "other than P-384 or P-521"},
-		{md("algorithmFamily", "ECDSA", "algorithmName", "ECDSA-P-256", "certificateAlgorithm", "ECDSA-P-384"), Unverified, "other than P-384 or P-521"},
+		{md("algorithmFamily", "ECDSA", "algorithmName", "ECDSA-P-256", "certificateAlgorithm", "ECDSA-P-384"), Disallowed, "other than P-384 or P-521"},
 		{md("algorithmName", "EdDSA-SecP384r1MLKEM1024"), Disallowed, "flag EdDSA"},
 		{md("algorithmFamily", "ECDH", "algorithmName", "secp384r1"), Approved, "other than P-384 or P-521"},
 		{md("algorithmFamily", "ECDSA", "ellipticCurve", "nist/P-521"), Approved, "other than P-384 or P-521"},
@@ -397,7 +397,8 @@ func TestAssetFromMetadata(t *testing.T) {
 		// A scanned key names its curve in materialCurve; ellipticCurve still wins.
 		{md("assetType", "related-crypto-material", "materialAlgorithm", "EC", "materialCurve", "P-384"), Asset{Curve: Curve{Name: "nist/P-384"}}},
 		{md("materialAlgorithm", "EC", "materialCurve", "prime239v1"), Asset{Curve: Curve{Name: "x962/prime239v1"}}},
-		{md("algorithmFamily", "ECDSA", "ellipticCurve", "nist/P-521", "materialCurve", "P-384"), Asset{Curve: Curve{Name: "nist/P-521"}}},
+		// Two fields that state different curves state no curve.
+		{md("algorithmFamily", "ECDSA", "ellipticCurve", "nist/P-521", "materialCurve", "P-384"), Asset{}},
 		{md("algorithmFamily", "ML-KEM", "algorithmParameterSetIdentifier", "768"), Asset{Parameter: 768}},
 		{md("algorithmName", "ML-DSA-87"), Asset{Name: "ML-DSA-87", Parameter: 87}},
 		// A number in an RSA name is no key size: the 256 in RSA-OAEP-256 is the hash.
@@ -405,8 +406,8 @@ func TestAssetFromMetadata(t *testing.T) {
 		{md("algorithmName", "RSA-OAEP-256"), Asset{Name: "RSA-OAEP-256", Parameter: 256}},
 		{md("materialType", "key", "materialAlgorithm", "RSA", "materialSize", "1024"), Asset{KeyBits: 1024}},
 		{md("algorithmFamily", "RSA", "keyLength", "4096"), Asset{KeyBits: 4096}},
-		{md("algorithmFamily", "DH", "algorithmName", "ffdhe3072"), Asset{Name: "ffdhe3072", DHGroup: DHGroup{Name: "ffdhe3072"}}},
-		{md("algorithmName", "ffdhe3072"), Asset{Family: Family{Name: "DH"}, Name: "ffdhe3072", DHGroup: DHGroup{Name: "ffdhe3072"}}},
+		{md("algorithmFamily", "DH", "algorithmName", "ffdhe3072"), Asset{Name: "ffdhe3072", DHGroup: DHGroup{Name: "ffdhe3072"}, KeyBits: 3072}},
+		{md("algorithmName", "ffdhe3072"), Asset{Family: Family{Name: "DH"}, Name: "ffdhe3072", DHGroup: DHGroup{Name: "ffdhe3072"}, KeyBits: 3072}},
 		{md("algorithmFamily", "ML-KEM", "algorithmName", "X25519MLKEM768", "classicalAlgorithm", "X25519"), Asset{Name: "X25519MLKEM768", Curve: Curve{Name: "other/Curve25519"}, Classical: Family{Name: "ECDH"}}},
 	} {
 		a, ok := AssetFromMetadata(tc.metadata)
@@ -417,8 +418,5 @@ func TestAssetFromMetadata(t *testing.T) {
 			a.Parameter != tc.want.Parameter || a.KeyBits != tc.want.KeyBits || a.Classical.Name != tc.want.Classical.Name {
 			t.Errorf("AssetFromMetadata(%v) = %+v; want %+v", tc.metadata, a, tc.want)
 		}
-	}
-	if a, _ := AssetFromMetadata(md("algorithmFamily", "DH", "algorithmName", "ffdhe3072")); a.keyBits() != 3072 {
-		t.Errorf("a known group gives no key size: %d", a.keyBits())
 	}
 }

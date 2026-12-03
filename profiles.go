@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net/url"
 	"regexp"
 	"slices"
@@ -94,130 +95,284 @@ type Verdict struct {
 type Asset struct {
 	Family Family
 	// Name is the algorithm name as the producer spelled it.
-	Name    string
-	Curve   Curve
+	Name string
+	// Curve is the one curve the asset's own fields state; unknown when they
+	// state none or disagree.
+	Curve Curve
+	// DHGroup is set on DH only.
 	DHGroup DHGroup
 	// Parameter is the number that selects a parameter set, such as 768 in
 	// ML-KEM-768 or 2048 in RSA-2048.
 	Parameter int
-	// KeyBits is the key or modulus size from keyLength or materialSize; a
-	// known DHGroup also gives it. A number in the name never does: the 256
-	// in RSA-OAEP-256 is the hash.
+	// KeyBits is the key or modulus size from keyLength, materialSize and, on
+	// DH, a named group. A number in the name never gives it: the 256 in
+	// RSA-OAEP-256 is the hash.
 	KeyBits int
 	// Classical is the classical half of a hybrid, when the producer names it.
 	Classical Family
-}
-
-func (a *Asset) keyBits() int {
-	if a.KeyBits > 0 {
-		return a.KeyBits
-	}
-	return a.DHGroup.Bits
+	// Parts are the algorithms the asset's own names hold besides Family: the
+	// entries of a list such as "ecdh-sha2-nistp384,mlkem768x25519-sha256",
+	// a hybrid beside another algorithm as in "ECDSA-P521-X25519MLKEM768", or
+	// a name of another family. Assess judges each.
+	Parts []Asset
 }
 
 // modulusFamilies are the finite-field families, which name no curve.
 var modulusFamilies = map[string]bool{"RSA": true, "DSA": true, "DH": true, "ElGamal": true}
 
+// ownNames name the asset's own algorithm and curveFields its curve. The
+// other fields Classify reads, certificateAlgorithm and signatureAlgorithm,
+// name other assets, so no fact about this one is read from them.
+var (
+	ownNames    = []string{"algorithmFamily", "materialAlgorithm", "algorithmName"}
+	curveFields = []string{"ellipticCurve", "materialCurve", "curve"}
+)
+
 // AssetFromMetadata builds an Asset from producer metadata, with the family
-// Classify gives, or DH for a named finite-field group. A curve is read only from ellipticCurve, materialCurve (a
-// key's curve) and the algorithm names, never from algorithmParameterSetIdentifier, which is the hash size
-// on "ECDSA-SHA384" and 255 on X25519; that field gives the parameter of a
-// post-quantum family only.
+// Classify gives, or DH for a named finite-field group. Every curve, size
+// and parameter set is gathered from the asset's own fields, and a fact is
+// known only when they all agree on it. A curve is never read from
+// algorithmParameterSetIdentifier, which is the hash size on "ECDSA-SHA384"
+// and 255 on X25519; that field gives the parameter of a post-quantum family
+// only.
 func AssetFromMetadata(metadata map[string]string) (Asset, bool) {
-	f, ok := Classify(metadata)
+	a, ok := assetOf(metadata)
 	if !ok {
-		// A named finite-field group ("ffdhe3072") is a DH key exchange even
-		// where no family spelling says so.
-		if g := firstResolved(metadata, familySources, ResolveDHGroup); g.Name != "" {
-			f, _, ok = Resolve("DH")
+		return Asset{}, false
+	}
+	a.Parts = partsOf(metadata, a.Family)
+	return a, true
+}
+
+// partsOf lists the algorithms the asset's own names hold beside its family:
+// each entry of a list, each hybrid in a compound, and a name of another
+// family. Two names are not two algorithms when one only refines the
+// other: a post-quantum name beside its hybrid ("ML-KEM" on X25519MLKEM768)
+// is the hybrid's half, and a bare curve or EC key ("secp384r1") beside an
+// elliptic-curve algorithm states its curve. Each part keeps the asset's
+// curve, size and parameter fields.
+func partsOf(metadata map[string]string, f Family) []Asset {
+	shared := maps.Clone(metadata)
+	for _, key := range familySources {
+		delete(shared, key)
+	}
+	var parts []Asset
+	for _, key := range ownNames {
+		algorithms := algorithmsIn(metadata[key])
+		if len(algorithms) == 1 {
+			g, ok := Classify(map[string]string{key: algorithms[0]})
+			if !ok || g.Name == f.Name || g.PQCStatus == NotApplicable ||
+				(g.PQCStatus == Safe && f.PQCStatus == Hybrid) || (g.Name == "EC" && mayHaveCurve(f)) {
+				continue
+			}
+		}
+		for _, algorithm := range algorithms {
+			m := maps.Clone(shared)
+			m[key] = algorithm
+			if part, ok := assetOf(m); ok {
+				parts = append(parts, part)
+			}
 		}
 	}
+	return parts
+}
+
+func assetOf(metadata map[string]string) (Asset, bool) {
+	f, ok := familyOf(metadata)
 	if !ok {
 		return Asset{}, false
 	}
 	a := Asset{Family: f, Name: metadata["algorithmName"]}
-	a.Curve = curveOf(metadata, f)
-	a.DHGroup = firstResolved(metadata, familySources, ResolveDHGroup)
-	a.Parameter = parameterOf(metadata, f)
-	a.KeyBits = positive(metadata["keyLength"])
-	if a.KeyBits == 0 {
-		a.KeyBits = positive(metadata["materialSize"])
-	}
 	if classical, _, found := Resolve(metadata["classicalAlgorithm"]); found && f.PQCStatus == Hybrid {
 		a.Classical = classical
+	}
+	own := map[string]string{"classicalAlgorithm": metadata["classicalAlgorithm"]}
+	for _, key := range ownNames {
+		own[key] = metadata[key]
+	}
+	if o, found := familyOf(own); !found || o.Name != f.Name {
+		return a, true // the family is another asset's, so no fact here is about it
+	}
+	a.Curve = curveOf(metadata, f)
+	a.DHGroup, a.KeyBits = sizeOf(metadata, f)
+	a.Parameter = parameterOf(metadata, f)
+	if modulusFamilies[f.Name] && a.Parameter > 0 && a.Parameter != a.KeyBits {
+		// The number in "RSA-2048" may be the key size, so a size field that
+		// says otherwise is a disagreement; alone it is no size ("RSA-OAEP-256").
+		a.DHGroup, a.KeyBits = DHGroup{}, 0
 	}
 	return a, true
 }
 
-// curveOf reads a typed curve field first. A hybrid then takes the curve its
-// row names; any other family reads its algorithm names, never borrowing a
-// curve from a hybrid spelling beside it.
-func curveOf(metadata map[string]string, f Family) Curve {
-	if c := firstResolved(metadata, []string{"ellipticCurve", "materialCurve", "curve"}, ResolveCurve); c.Name != "" {
-		return c
+// familyOf is Classify, or DH when a field names a finite-field group
+// ("ffdhe3072") and no family spelling says what it is.
+func familyOf(metadata map[string]string) (Family, bool) {
+	if f, ok := Classify(metadata); ok {
+		return f, true
 	}
-	if f.PQCStatus == Hybrid {
-		c, _ := ResolveCurve(f.Curve)
-		return c
-	}
-	var found Curve
 	for _, key := range familySources {
-		c, ok := ResolveCurve(metadata[key])
-		switch {
-		case metadata[key] == "" || !ok:
-		case found.Name == "":
-			found = c
-		case found.Name != c.Name:
-			return Curve{} // two names, two curves: unknown
+		if _, named := ResolveDHGroup(metadata[key]); named {
+			f, _, ok := Resolve("DH")
+			return f, ok
 		}
 	}
-	return found
+	return Family{}, false
 }
 
-func firstResolved[T any](metadata map[string]string, keys []string, resolve func(string) (T, bool)) T {
-	for _, key := range keys {
+// listSeparators split a list of algorithms, such as an SSH or TLS
+// preference list.
+var listSeparators = regexp.MustCompile(`[,;:]`)
+
+// algorithmsIn splits a name into the algorithms it holds: each entry of a
+// list, and in an entry each hybrid apart from the rest of the entry.
+func algorithmsIn(name string) []string {
+	d := mustLoad()
+	entries := listSeparators.Split(name, -1)
+	out := make([]string, 0, len(entries))
+	for _, entry := range entries {
+		_, hybrids, rest := d.curveRuns(splitName(entry))
+		var split []string
+		for _, h := range hybrids {
+			split = append(split, h.Name)
+		}
+		if len(rest) > 0 {
+			split = append(split, strings.Join(rest, "-"))
+		}
+		if len(split) < 2 {
+			split = []string{entry}
+		}
+		out = append(out, split...)
+	}
+	return out
+}
+
+// curveOf gives the one curve the asset's own fields state. A curve field
+// must be one curve's spelling; an algorithm name states the curves it
+// spells. Any disagreement, or a field no curve can be read from, leaves the
+// curve unknown.
+func curveOf(metadata map[string]string, f Family) Curve {
+	d := mustLoad()
+	var stated []string
+	for _, key := range curveFields {
 		if v := metadata[key]; v != "" {
-			if found, ok := resolve(v); ok {
-				return found
+			i, ok := d.curves.index[normalize(v)]
+			if !ok {
+				return Curve{}
+			}
+			stated = append(stated, d.curves.rows[i].Name)
+		}
+	}
+	for _, key := range ownNames {
+		if v := metadata[key]; v != "" {
+			curves, ok := d.curvesNamed(v, f)
+			if !ok {
+				return Curve{}
+			}
+			stated = append(stated, curves...)
+		}
+	}
+	name, ok := agreed(stated)
+	if !ok {
+		return Curve{}
+	}
+	c, _ := ResolveCurve(name)
+	return c
+}
+
+// sizeOf gives the key size the asset's own fields agree on, from keyLength,
+// materialSize and, on DH only, the groups its names spell: "RSA-ffdhe4096"
+// says nothing about the RSA key. Two groups, or a size that contradicts the
+// group, leave both unknown.
+func sizeOf(metadata map[string]string, f Family) (DHGroup, int) {
+	var sizes []int
+	for _, key := range []string{"keyLength", "materialSize"} {
+		if n := positive(metadata[key]); n > 0 {
+			sizes = append(sizes, n)
+		}
+	}
+	var groups []string
+	if f.Name == "DH" {
+		d := mustLoad()
+		for _, key := range ownNames {
+			for _, i := range d.dhGroups.all(metadata[key]) {
+				groups = append(groups, d.dhGroups.rows[i].Name)
+				sizes = append(sizes, d.dhGroups.rows[i].Bits)
 			}
 		}
 	}
-	var zero T
-	return zero
+	bits, _ := agreed(sizes)
+	group, _ := agreed(groups)
+	switch {
+	case bits == 0 || (len(groups) > 0 && group == ""):
+		return DHGroup{}, 0
+	case group == "":
+		return DHGroup{}, bits
+	}
+	g, _ := ResolveDHGroup(group)
+	return g, bits
 }
 
-// parameterOf reads the trailing number of a name that resolves to the
-// family, then the parameter set of a post-quantum family.
+// parameterOf gives the parameter the asset's own names agree on, with the
+// parameter set of a post-quantum family.
 func parameterOf(metadata map[string]string, f Family) int {
-	for _, key := range familySources {
-		if p := parameterIn(metadata[key], f); p > 0 {
-			return p
+	var found []int
+	for _, key := range ownNames {
+		params, ok := parametersIn(metadata[key], f)
+		if !ok {
+			return 0
 		}
+		found = append(found, params...)
 	}
-	if f.PQCStatus == Safe {
-		return positive(metadata["algorithmParameterSetIdentifier"])
+	if n := positive(metadata["algorithmParameterSetIdentifier"]); n > 0 && f.PQCStatus == Safe {
+		found = append(found, n)
 	}
-	return 0
+	p, _ := agreed(found)
+	return p
 }
 
-// parameterIn reads the parameter of the family from a name, whole or from
-// a run of its parts, so "HashML-DSA-87-SHA512" keeps its 87.
-func parameterIn(name string, f Family) int {
-	if named, p, found := Resolve(name); found {
-		if named.Name == f.Name {
-			return p
+// parametersIn reads the parameters of the family from a name, whole or from
+// runs of its parts, so "HashML-DSA-87-SHA512" keeps its 87. ok is false
+// when the name gives another post-quantum family a parameter: "ML-DSA-87"
+// beside an ML-KEM family says nothing about the ML-KEM parameter set.
+func parametersIn(name string, f Family) (params []int, ok bool) {
+	add := func(named Family, p int) bool {
+		switch {
+		case p == 0:
+		case named.Name == f.Name:
+			params = append(params, p)
+		case named.PQCStatus == Safe:
+			return false
 		}
-		return 0
+		return true
+	}
+	if named, p, found := Resolve(name); found {
+		return params, add(named, p)
 	}
 	parts := splitName(name)
-	for i := range parts {
-		for j := len(parts); j > i; j-- {
-			if named, p, found := Resolve(strings.Join(parts[i:j], "-")); found && p > 0 && named.Name == f.Name {
-				return p
+	longest := mustLoad().maxParts + 1 // a spelling and its number
+	for i := 0; i < len(parts); {
+		j := min(len(parts), i+longest)
+		for ; j > i; j-- {
+			if named, p, found := Resolve(strings.Join(parts[i:j], "-")); found {
+				if !add(named, p) {
+					return nil, false
+				}
+				break
 			}
 		}
+		i = max(j, i+1)
 	}
-	return 0
+	return params, true
+}
+
+// agreed gives the one value values hold, however often; false when they
+// hold none or several.
+func agreed[T comparable](values []T) (T, bool) {
+	var zero T
+	if len(values) == 0 || slices.ContainsFunc(values, func(v T) bool { return v != values[0] }) {
+		return zero, false
+	}
+	return values[0], true
 }
 
 func positive(s string) int {
@@ -230,21 +385,56 @@ func positive(s string) int {
 
 // Assess judges an asset against every profile whose rules name its family,
 // in profiles.yaml order; a profile that does not cover the family gives no
-// verdict.
+// verdict. An asset with parts gets, from each profile, the least favorable
+// verdict across the asset and its parts, so it is approved only when the
+// profile approves each one: a profile that approves some and does not judge
+// another gives no verdict.
 //
 //nolint:gocritic // Asset is a value callers build inline; one copy per call is cheaper than an API that takes a pointer.
 func Assess(asset Asset) []Verdict {
 	if asset.Family.Name == "" {
 		return nil
 	}
+	judged := append([]Asset{asset}, asset.Parts...)
 	var out []Verdict
 	ps := mustProfiles()
 	for i := range ps {
-		if v, ok := ps[i].assess(&asset); ok {
-			out = append(out, v)
+		var worst Verdict
+		unjudged := false
+		for j := range judged {
+			v, ok := ps[i].assess(&judged[j])
+			switch {
+			case !ok:
+				// A hash or a cipher beside a key exchange is out of every profile's scope.
+				unjudged = unjudged || judged[j].Family.PQCStatus != NotApplicable
+			case worst.Outcome == "" || v.lessFavorable(&worst):
+				worst = v
+			}
+		}
+		if worst.Outcome != "" && (worst.Outcome != Approved || !unjudged) {
+			out = append(out, worst)
 		}
 	}
 	return out
+}
+
+var outcomeRank = map[Outcome]int{Approved: 0, Deprecated: 1, Unverified: 2, Disallowed: 3}
+
+// lessFavorable orders verdicts by outcome, unverified above deprecated
+// since the missing fact may disallow, then by the earlier date.
+func (v *Verdict) lessFavorable(w *Verdict) bool {
+	if outcomeRank[v.Outcome] != outcomeRank[w.Outcome] {
+		return outcomeRank[v.Outcome] > outcomeRank[w.Outcome]
+	}
+	if !v.DisallowedAfter.Equal(w.DisallowedAfter) {
+		return earlier(v.DisallowedAfter, w.DisallowedAfter)
+	}
+	return earlier(v.DeprecatedAfter, w.DeprecatedAfter)
+}
+
+// earlier reports whether a is a date before b, where a zero date is never.
+func earlier(a, b time.Time) bool {
+	return !a.IsZero() && (b.IsZero() || a.Before(b))
 }
 
 // Profiles returns every profile in profiles.yaml order.
@@ -322,7 +512,7 @@ func (r *rule) conditions(a *Asset) (missing []Fact, holds bool) {
 	holds = check(len(r.Curves) > 0, FactCurve, a.Curve.Name != "", slices.Contains(r.Curves, a.Curve.Name)) &&
 		check(len(r.DHGroups) > 0, FactDHGroup, a.DHGroup.Name != "", slices.Contains(r.DHGroups, a.DHGroup.Name)) &&
 		check(len(r.Parameters) > 0, FactParameter, a.Parameter > 0, slices.Contains(r.Parameters, a.Parameter)) &&
-		check(r.MinKeyBits > 0, FactKeyBits, a.keyBits() > 0, a.keyBits() >= r.MinKeyBits)
+		check(r.MinKeyBits > 0, FactKeyBits, a.KeyBits > 0, a.KeyBits >= r.MinKeyBits)
 	return missing, holds
 }
 
