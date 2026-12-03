@@ -20,11 +20,19 @@ profiles:
       - families: [Pairing, BLS, zkSNARK]
         outcome: disallowed
         clause: "Action 1: flag algorithms not approved in CNSA 2.0 or CNSA 1.0, e.g. pairing-based cryptography"
-      - families: [ECDSA, ECDH, EC, ECIES]
+      - families: [ECDSA, ECDH]
         curves: [nist/P-384, nist/P-521]
         outcome: approved
         clause: "Action 1: flag elliptic curves other than P-384 or P-521 for ECDH or ECDSA"
-      - families: [ECDSA, ECDH, EC, ECIES, secp256k1, Brainpool, SM2, Schnorr, GOST R 34.10]
+      - families: [EC]
+        curves: [nist/P-384, nist/P-521]
+        outcome: unverified
+        missing: [operation]
+        clause: "Action 1: P-384 and P-521 pass for ECDH or ECDSA; this key does not say which use it has"
+      - families: [ECIES]
+        outcome: disallowed
+        clause: "Action 1: flag algorithms not approved in CNSA 2.0 or CNSA 1.0 (Appendix Table II lists ECDH and ECDSA, not ECIES)"
+      - families: [ECDSA, ECDH, EC, secp256k1, Brainpool, SM2, Schnorr, GOST R 34.10]
         outcome: disallowed
         clause: "Action 1: flag elliptic curves other than P-384 or P-521 for ECDH or ECDSA"
       - families: [EdDSA]
@@ -105,10 +113,15 @@ profiles:
     citation_kind: secondary
     effective: 2016-10-01
     rules:
-      - families: [ECDSA, ECDH, EC]
+      - families: [ECDSA, ECDH]
         curves: [nist/P-384]
         outcome: approved
         clause: "CNSSP 15 (October 2016), PP-26-4956 Appendix Table II: ECDH and ECDSA, use Curve P-384"
+      - families: [EC]
+        curves: [nist/P-384]
+        outcome: unverified
+        missing: [operation]
+        clause: "CNSSP 15 (October 2016), PP-26-4956 Appendix Table II: P-384 for ECDH and ECDSA; this key does not say which use it has"
       - families: [ECDSA, ECDH, EC]
         outcome: disallowed
         clause: "CNSSP 15 (October 2016), PP-26-4956 Appendix Table II: ECDH and ECDSA on P-384 only"
