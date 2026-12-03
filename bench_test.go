@@ -18,7 +18,7 @@ func corpus(b *testing.B) []map[string]string {
 	if path == "" {
 		b.Skip("PQCDATASET_CORPUS is not set")
 	}
-	raw, err := os.ReadFile(path) //nolint:gosec // a benchmark input the developer names
+	raw, err := os.ReadFile(path)
 	if err != nil {
 		b.Fatal(err)
 	}
