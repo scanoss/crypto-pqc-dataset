@@ -35,10 +35,13 @@ The dataset version is the module tag (`vX.Y.Z`) and is exposed by `Version()`.
 
 ### Changed
 
-- A compound name that contains a curated hybrid beside a classical
-  algorithm classifies as that hybrid (`ECDSA-ssh-mldsa44-ed25519` is
-  `Composite-ML-DSA`, `ECDHE-X25519MLKEM768` is `X25519MLKEM768`); it was
-  the classical family. No asset of the reference scan corpus changes.
+- A compound name that contains a curated hybrid beside the hybrid's own
+  elliptic-curve half classifies as that hybrid (`ECDSA-ssh-mldsa44-ed25519`
+  is `Composite-ML-DSA`, `ECDHE-X25519MLKEM768` is `X25519MLKEM768`,
+  `Composite-ML-KEM-P384` is `Composite-ML-KEM`); it was the elliptic-curve
+  family. Any other quantum-vulnerable algorithm still decides the name, as
+  before: `RSA-X25519MLKEM768` is `RSA`. No asset of the reference scan
+  corpus changes.
 
 ## [1.4.0] - 2026-11-16
 

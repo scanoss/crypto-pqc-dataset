@@ -34,13 +34,30 @@ func TestHybridNamesHaveTheirRow(t *testing.T) {
 		"ssh-mldsa87-es384":               "Composite-ML-DSA",
 		"ssh-mldsa87-p384":                "Composite-ML-DSA",
 		"mlkem1024nistp384-sha384":        "SecP384r1MLKEM1024",
-		// A classical word glued to the name does not hide the hybrid.
+		// The hybrid's own elliptic-curve half beside it does not hide it.
 		"ECDSA-ssh-mldsa44-ed25519": "Composite-ML-DSA",
 		"ECDHE-X25519MLKEM768":      "X25519MLKEM768",
+		"X25519-X25519MLKEM768":     "X25519MLKEM768",
 	} {
 		f, ok := Classify(map[string]string{"algorithmName": name})
 		if !ok || f.Name != family || f.PQCStatus != Hybrid {
 			t.Errorf("Classify(%q) = %s %s, %v; want %s hybrid", name, f.Name, f.PQCStatus, ok, family)
+		}
+	}
+}
+
+// A different quantum-vulnerable algorithm beside a hybrid decides the name,
+// as in v1.4.0: an RSA signature next to a hybrid KEM is still RSA.
+func TestUnrelatedVulnerablePartBeatsAHybrid(t *testing.T) {
+	for name, family := range map[string]string{
+		"RSA-X25519MLKEM768":            "RSA",
+		"X25519MLKEM768-RSA-PSS-SHA256": "RSA",
+		"P-256-X25519MLKEM768":          "EC",
+		"DH-SecP384r1MLKEM1024":         "DH",
+	} {
+		f, ok := Classify(map[string]string{"algorithmName": name})
+		if !ok || f.Name != family || f.PQCStatus != Vulnerable {
+			t.Errorf("Classify(%q) = %s %s, %v; want %s vulnerable", name, f.Name, f.PQCStatus, ok, family)
 		}
 	}
 }
