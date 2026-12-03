@@ -168,7 +168,8 @@ symmetric key sizes and hash sizes are not judged yet.
 
 - **Curve:** `ellipticCurve`, then `materialCurve` (a key's curve). Then a hybrid takes the curve its row
   names, and any other family reads the algorithm names through `ResolveCurve`, which skips every
-  part of a hybrid's spelling, so `ECDSA-SecP384r1MLKEM1024` has no curve. Never
+  part of a hybrid's spelling, so `ECDSA-SecP384r1MLKEM1024` has no curve. A name, or a set of
+  names, that spells two different curves has no curve: `ECDSA-P-256-P-384` is unverified. Never
   `algorithmParameterSetIdentifier`, which is the hash size on `ECDSA-SHA384`.
 - **DH group:** the algorithm names, through `ResolveDHGroup`.
 - **Parameter:** the trailing number of a name of the same family (`ML-KEM-768`), then

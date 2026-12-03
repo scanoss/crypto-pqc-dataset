@@ -160,7 +160,18 @@ func curveOf(metadata map[string]string, f Family) Curve {
 		c, _ := ResolveCurve(f.Curve)
 		return c
 	}
-	return firstResolved(metadata, familySources, ResolveCurve)
+	var found Curve
+	for _, key := range familySources {
+		c, ok := ResolveCurve(metadata[key])
+		switch {
+		case metadata[key] == "" || !ok:
+		case found.Name == "":
+			found = c
+		case found.Name != c.Name:
+			return Curve{} // two names, two curves: unknown
+		}
+	}
+	return found
 }
 
 func firstResolved[T any](metadata map[string]string, keys []string, resolve func(string) (T, bool)) T {

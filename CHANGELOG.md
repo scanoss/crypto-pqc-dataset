@@ -25,7 +25,8 @@ The dataset version is the module tag (`vX.Y.Z`) and is exposed by `Version()`.
   and never reads the hash size in `ECDSA-SHA384` as a curve. A hybrid's
   spelling is never a curve: the hybrid rows `X25519MLKEM768`,
   `SecP256r1MLKEM768` and `SecP384r1MLKEM1024` name their classical curve
-  in a new `Family.Curve` field instead.
+  in a new `Family.Curve` field instead. A name that spells two different
+  curves resolves to none.
 - Finite-field Diffie-Hellman groups (`dh_groups:`): RFC 7919 `ffdhe2048` to
   `ffdhe8192`, RFC 3526 MODP groups 5 and 14 to 18, RFC 2409 groups 1 and 2
   and RFC 5114 groups 22 to 24, with their modulus sizes and the SSH kex

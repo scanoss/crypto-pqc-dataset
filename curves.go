@@ -113,7 +113,8 @@ func validDHGroup(g DHGroup) error {
 // "Curve25519-XSalsa20-Poly1305" or "X25519MLKEM768". It reads only names:
 // a caller must never pass algorithmParameterSetIdentifier, which on
 // "ECDSA-SHA384" is the hash size. A compound name whose algorithm has no
-// curve, such as "RSA-P-384", gives none.
+// curve, such as "RSA-P-384", gives none, and so does a name that spells two
+// curves ("ECDSA-P-256-P-384"): which one is meant is unknown.
 func ResolveCurve(spelling string) (Curve, bool) {
 	d := mustLoad()
 	if i, ok := d.curves.index[normalize(spelling)]; ok {
@@ -123,7 +124,7 @@ func ResolveCurve(spelling string) (Curve, bool) {
 		return Curve{}, false
 	}
 	found := d.curvesIn(spelling)
-	if len(found) == 0 {
+	if len(found) != 1 {
 		return Curve{}, false
 	}
 	return found[0].clone(), true
