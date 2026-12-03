@@ -118,12 +118,19 @@ func (a *Asset) keyBits() int {
 var modulusFamilies = map[string]bool{"RSA": true, "DSA": true, "DH": true, "ElGamal": true}
 
 // AssetFromMetadata builds an Asset from producer metadata, with the family
-// Classify gives. A curve is read only from ellipticCurve, materialCurve (a
+// Classify gives, or DH for a named finite-field group. A curve is read only from ellipticCurve, materialCurve (a
 // key's curve) and the algorithm names, never from algorithmParameterSetIdentifier, which is the hash size
 // on "ECDSA-SHA384" and 255 on X25519; that field gives the parameter of a
 // post-quantum family only.
 func AssetFromMetadata(metadata map[string]string) (Asset, bool) {
 	f, ok := Classify(metadata)
+	if !ok {
+		// A named finite-field group ("ffdhe3072") is a DH key exchange even
+		// where no family spelling says so.
+		if g := firstResolved(metadata, familySources, ResolveDHGroup); g.Name != "" {
+			f, _, ok = Resolve("DH")
+		}
+	}
 	if !ok {
 		return Asset{}, false
 	}

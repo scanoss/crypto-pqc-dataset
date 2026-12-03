@@ -78,6 +78,7 @@ func TestProfileNSAPP264956(t *testing.T) {
 		{md("algorithmFamily", "DH", "algorithmName", "DH24"), Disallowed, "IKE groups 22-24"},
 		{md("algorithmFamily", "DH", "algorithmName", "ffdhe2048"), Disallowed, "deprecated Diffie-Hellman groups"},
 		{md("algorithmFamily", "DH", "algorithmName", "ffdhe3072"), Approved, "minimum 3072-bit modulus"},
+		{md("algorithmName", "ffdhe3072"), Approved, "minimum 3072-bit modulus"},
 		{md("algorithmFamily", "DH"), Unverified, "minimum 3072-bit modulus"},
 		{md("algorithmFamily", "RSA", "keyLength", "3072"), Approved, "RSA 3K"},
 		{md("algorithmFamily", "RSA", "keyLength", "4096"), Approved, "RSA 3K"},
@@ -390,9 +391,13 @@ func TestAssetFromMetadata(t *testing.T) {
 		{md("materialType", "key", "materialAlgorithm", "RSA", "materialSize", "1024"), Asset{KeyBits: 1024}},
 		{md("algorithmFamily", "RSA", "keyLength", "4096"), Asset{KeyBits: 4096}},
 		{md("algorithmFamily", "DH", "algorithmName", "ffdhe3072"), Asset{Name: "ffdhe3072", DHGroup: DHGroup{Name: "ffdhe3072"}}},
+		{md("algorithmName", "ffdhe3072"), Asset{Family: Family{Name: "DH"}, Name: "ffdhe3072", DHGroup: DHGroup{Name: "ffdhe3072"}}},
 		{md("algorithmFamily", "ML-KEM", "algorithmName", "X25519MLKEM768", "classicalAlgorithm", "X25519"), Asset{Name: "X25519MLKEM768", Curve: Curve{Name: "other/Curve25519"}, Classical: Family{Name: "ECDH"}}},
 	} {
 		a, ok := AssetFromMetadata(tc.metadata)
+		if tc.want.Family.Name != "" && a.Family.Name != tc.want.Family.Name {
+			t.Errorf("AssetFromMetadata(%v) family = %q; want %q", tc.metadata, a.Family.Name, tc.want.Family.Name)
+		}
 		if !ok || a.Name != tc.want.Name || a.Curve.Name != tc.want.Curve.Name || a.DHGroup.Name != tc.want.DHGroup.Name ||
 			a.Parameter != tc.want.Parameter || a.KeyBits != tc.want.KeyBits || a.Classical.Name != tc.want.Classical.Name {
 			t.Errorf("AssetFromMetadata(%v) = %+v; want %+v", tc.metadata, a, tc.want)
