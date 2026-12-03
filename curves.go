@@ -5,7 +5,6 @@ package pqcdataset
 
 import (
 	"fmt"
-	"sort"
 	"strings"
 )
 
@@ -49,16 +48,9 @@ type registry[T any] struct {
 	rows     []T
 	index    map[string]int
 	maxParts int
-	// affixes are spellings found at the start or end of one part of a name,
-	// as X25519 in "X25519MLKEM768"; longest first.
-	affixes []string
 }
 
-// minAffix keeps short spellings such as "SM2" from matching inside
-// unrelated words.
-const minAffix = 4
-
-func newRegistry[T any](rows []T, spellings func(T) []string, withAffixes bool) (*registry[T], error) {
+func newRegistry[T any](rows []T, spellings func(T) []string) (*registry[T], error) {
 	r := &registry[T]{rows: rows, index: make(map[string]int)}
 	for i, row := range rows {
 		for _, s := range spellings(row) {
@@ -71,22 +63,13 @@ func newRegistry[T any](rows []T, spellings func(T) []string, withAffixes bool) 
 			}
 			r.index[token] = i
 			r.maxParts = max(r.maxParts, len(splitName(s)))
-			if withAffixes && len(token) >= minAffix {
-				r.affixes = append(r.affixes, token)
-			}
 		}
 	}
-	sort.Slice(r.affixes, func(i, j int) bool {
-		if len(r.affixes[i]) != len(r.affixes[j]) {
-			return len(r.affixes[i]) > len(r.affixes[j])
-		}
-		return r.affixes[i] < r.affixes[j]
-	})
 	return r, nil
 }
 
-// lookup tries the whole spelling, then each run of parts, longest first,
-// then a known spelling at either end of one part.
+// lookup tries the whole spelling, then each run of whole parts, longest
+// first. A spelling never matches inside a part: ES256 is not in AES256.
 func (r *registry[T]) lookup(spelling string) (T, bool) {
 	if i, ok := r.index[normalize(spelling)]; ok {
 		return r.rows[i], true
@@ -96,14 +79,6 @@ func (r *registry[T]) lookup(spelling string) (T, bool) {
 		for j := min(len(parts), i+r.maxParts); j > i; j-- {
 			if k, ok := r.index[normalize(strings.Join(parts[i:j], "-"))]; ok {
 				return r.rows[k], true
-			}
-		}
-	}
-	for _, part := range parts {
-		token := normalize(part)
-		for _, a := range r.affixes {
-			if strings.HasPrefix(token, a) || strings.HasSuffix(token, a) {
-				return r.rows[r.index[a]], true
 			}
 		}
 	}

@@ -180,10 +180,10 @@ func (d *dataset) parseRegistries(file datasetFile) error {
 		}
 	}
 	var err error
-	if d.curves, err = newRegistry(file.Curves, Curve.spellings, true); err != nil {
+	if d.curves, err = newRegistry(file.Curves, Curve.spellings); err != nil {
 		return fmt.Errorf("curves: %w", err)
 	}
-	if d.dhGroups, err = newRegistry(file.DHGroups, DHGroup.spellings, false); err != nil {
+	if d.dhGroups, err = newRegistry(file.DHGroups, DHGroup.spellings); err != nil {
 		return fmt.Errorf("dh groups: %w", err)
 	}
 	return nil

@@ -173,6 +173,7 @@ func TestProfileNISTSP800131A(t *testing.T) {
 		{md("algorithmFamily", "ECDSA", "ellipticCurve", "nist/P-224"), Deprecated, "112-bit curves"},
 		{md("algorithmFamily", "ECDSA", "ellipticCurve", "nist/P-192"), Disallowed, "below 112 bits"},
 		{md("algorithmFamily", "ECDSA", "ellipticCurve", "prime239v1"), Disallowed, "outside SP 800-186"},
+		{md("algorithmName", "ECDHE-ECDSA-AES256-GCM-SHA384"), Unverified, "Table 5"},
 		{md("algorithmFamily", "ECDH", "algorithmName", "X25519"), Disallowed, "outside SP 800-186"},
 		{md("algorithmFamily", "ECDSA"), Unverified, "Table 3: ECDSA"},
 		{md("algorithmName", "RSA-3072"), Approved, "len(n) >= 3072"},
