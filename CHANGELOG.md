@@ -27,6 +27,14 @@ The dataset version is the module tag (`vX.Y.Z`) and is exposed by `Version()`.
   `unverified`. A DH group sizes a DH key only, so `RSA-ffdhe4096` has no key
   size. A curve field must be one curve's spelling, and a hybrid's classical
   curve is a fact only about that hybrid.
+- An approval gate. `Assess` approves an asset built from metadata only when
+  its own fields, every word of every one split on any non-alphanumeric
+  character, state one algorithm (or one hybrid) with at most one curve, one
+  size and one parameter set. An unknown word, a second algorithm, two curves
+  (also the curve an IKE group number such as `DH19` implies), a size that
+  contradicts the curve or parameter set, or a `keyLength` that is not a bare
+  positive integer turns the approval into `unverified`, missing the new fact
+  `identity`. The gate removes approvals only. Curve rows carry `bits`.
 - `Asset.Parts`: the entries of an SSH or TLS list, a hybrid beside another
   algorithm, and an own field naming another family. `Assess` gives each
   profile's least favorable verdict across the asset and its parts and

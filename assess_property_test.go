@@ -7,18 +7,22 @@ import (
 	"fmt"
 	"math/rand/v2"
 	"slices"
+	"strconv"
+	"strings"
 	"testing"
 )
 
-// fieldValue is a metadata value and the facts it states about the asset
-// that carries it, written down by hand. unreadable marks a value that states
-// a curve no one can trust, such as a hybrid group in a curve field.
-type fieldValue struct {
-	value      string
-	curves     []string
-	dhBits     []int
-	params     []int
-	unreadable bool
+// atom is one spelling a generated field is built from, with the facts it
+// states written down by hand: the public-key algorithms it names, its
+// curves, the sizes of a finite-field key and the parameter sets of a
+// post-quantum one. junk marks a word no algorithm, curve or size explains.
+type atom struct {
+	text   string
+	algs   []string
+	curves []string
+	sizes  []int
+	params []int
+	junk   bool
 }
 
 const (
@@ -26,127 +30,289 @@ const (
 	p384 = "nist/P-384"
 	p521 = "nist/P-521"
 	c255 = "other/Curve25519"
+	c448 = "other/Curve448"
+	e255 = "other/Ed25519"
 )
 
+// curveBits is the key size a size field beside each curve must state.
+var curveBits = map[string]int{p256: 256, p384: 384, p521: 521, c255: 256, c448: 448, e255: 256}
+
+// hybridFacts are the curve and ML-KEM parameter set of each hybrid.
+var hybridFacts = map[string]struct {
+	curve string
+	param int
+}{
+	"SecP384r1MLKEM1024": {p384, 1024}, "SecP256r1MLKEM768": {p256, 768}, "X25519MLKEM768": {c255, 768},
+}
+
 var (
-	familyValues = []fieldValue{
-		{}, {value: "ECDSA"}, {value: "ECDH"}, {value: "EC"}, {value: "RSA"}, {value: "DH"}, {value: "ML-KEM"}, {value: "ML-DSA"},
+	familyAtoms = []atom{
+		{text: "ECDSA", algs: []string{"ECDSA"}},
+		{text: "ECDH", algs: []string{"ECDH"}},
+		{text: "EC", algs: []string{"EC"}},
+		{text: "RSA", algs: []string{"RSA"}},
+		{text: "DH", algs: []string{"DH"}},
+		{text: "DSA", algs: []string{"DSA"}},
+		{text: "ML-KEM", algs: []string{"ML-KEM"}},
+		{text: "ML-DSA", algs: []string{"ML-DSA"}},
+		{text: "SLH-DSA", algs: []string{"SLH-DSA"}},
+		{text: "LMS", algs: []string{"LMS"}},
+		{text: "EdDSA", algs: []string{"EdDSA"}},
 	}
-	nameValues = []fieldValue{
-		{},
-		{value: "ECDSA"},
-		{value: "ECDH"},
-		{value: "RSA"},
-		{value: "DH"},
-		{value: "ML-KEM"},
-		{value: "ECDSA-P-384", curves: []string{p384}},
-		{value: "ECDSA-P-256", curves: []string{p256}},
-		{value: "secp384r1", curves: []string{p384}},
-		{value: "P-384", curves: []string{p384}},
-		{value: "ES384", curves: []string{p384}},
-		{value: "ecdh-sha2-nistp384", curves: []string{p384}},
-		{value: "ecdh-sha2-nistp521", curves: []string{p521}},
-		{value: "X25519", curves: []string{c255}},
-		{value: "ECDSA-P-256-P-384", curves: []string{p256, p384}},
-		{value: "ECDSA-P521-X25519MLKEM768", curves: []string{p521, c255}},
-		{value: "ecdh-sha2-nistp384,mlkem768x25519-sha256", curves: []string{p384, c255}},
-		{value: "ecdh-sha2-nistp384,ecdh-sha2-nistp256", curves: []string{p384, p256}},
-		{value: "ecdh-sha2-nistp384,ecdh-sha2-nistp521", curves: []string{p384, p521}},
-		{value: "X25519MLKEM768", curves: []string{c255}},
-		{value: "SecP384r1MLKEM1024", curves: []string{p384}},
-		{value: "mlkem1024nistp384-sha384", curves: []string{p384}},
-		{value: "SecP256r1MLKEM768", curves: []string{p256}},
-		{value: "ECDH-SecP384r1MLKEM1024", curves: []string{p384}},
-		{value: "ssh-mldsa87-p384", curves: []string{p384}},
-		{value: "RSA-P-384", unreadable: true},
-		{value: "ECDHE-RSA-AES256-GCM-SHA384"},
-		{value: "ffdhe4096", dhBits: []int{4096}},
-		{value: "DH15", dhBits: []int{3072}},
-		{value: "RSA-ffdhe4096", dhBits: []int{4096}},
-		{value: "RSA-DH16", dhBits: []int{4096}},
-		{value: "ffdhe2048-ffdhe4096", dhBits: []int{2048, 4096}},
-		{value: "DH-modp4096-ffdhe2048", dhBits: []int{4096, 2048}},
-		{value: "ML-KEM-1024", params: []int{1024}},
-		{value: "ML-KEM-768", params: []int{768}},
-		{value: "ML-KEM-1024-768", params: []int{1024, 768}},
-		{value: "ML-DSA-87", params: []int{87}},
-		{value: "ML-DSA-65-87", params: []int{65, 87}},
+	nameAtoms = append(slices.Clone(familyAtoms), []atom{
+		{text: "ECDSA-P-384", algs: []string{"ECDSA"}, curves: []string{p384}},
+		{text: "ECDSA-P-256", algs: []string{"ECDSA"}, curves: []string{p256}},
+		{text: "ecdh-sha2-nistp384", algs: []string{"ECDH"}, curves: []string{p384}},
+		{text: "ecdh-sha2-nistp256", algs: []string{"ECDH"}, curves: []string{p256}},
+		{text: "ecdh-sha2-nistp521", algs: []string{"ECDH"}, curves: []string{p521}},
+		{text: "ES384", algs: []string{"ECDSA"}, curves: []string{p384}},
+		{text: "secp384r1", curves: []string{p384}},
+		{text: "P-384", curves: []string{p384}},
+		{text: "P-521", curves: []string{p521}},
+		{text: "prime256v1", curves: []string{p256}},
+		{text: "X25519", algs: []string{"ECDH"}, curves: []string{c255}},
+		{text: "Ed25519", algs: []string{"EdDSA"}, curves: []string{e255}},
+		{text: "DH19", algs: []string{"ECDH"}, curves: []string{p256}},
+		{text: "DH20", algs: []string{"ECDH"}, curves: []string{p384}},
+		{text: "DH31", algs: []string{"ECDH"}, curves: []string{c255}},
+		{text: "DH32", algs: []string{"ECDH"}, curves: []string{c448}},
+		{text: "RSA-4096", algs: []string{"RSA"}, sizes: []int{4096}},
+		{text: "RSA-1024", algs: []string{"RSA"}, sizes: []int{1024}},
+		{text: "ffdhe2048", algs: []string{"DH"}, sizes: []int{2048}},
+		{text: "ffdhe4096", algs: []string{"DH"}, sizes: []int{4096}},
+		{text: "DH16", algs: []string{"DH"}, sizes: []int{4096}},
+		{text: "diffie-hellman-group1-sha1", algs: []string{"DH"}, sizes: []int{1024}},
+		{text: "ML-KEM-1024", algs: []string{"ML-KEM"}, params: []int{1024}},
+		{text: "ML-KEM-512", algs: []string{"ML-KEM"}, params: []int{512}},
+		{text: "ML-DSA-87", algs: []string{"ML-DSA"}, params: []int{87}},
+		{text: "ML-DSA-44", algs: []string{"ML-DSA"}, params: []int{44}},
+		{text: "SecP384r1MLKEM1024", algs: []string{"SecP384r1MLKEM1024"}, curves: []string{p384}},
+		{text: "mlkem1024nistp384-sha384", algs: []string{"SecP384r1MLKEM1024"}, curves: []string{p384}},
+		{text: "SecP256r1MLKEM768", algs: []string{"SecP256r1MLKEM768"}, curves: []string{p256}},
+		{text: "X25519MLKEM768", algs: []string{"X25519MLKEM768"}, curves: []string{c255}},
+		{text: "X448MLKEM1024", algs: []string{"X448MLKEM1024"}, curves: []string{c448}},
+		{text: "RSA/ECDSA", algs: []string{"RSA", "ECDSA"}},
+		{text: "RSA/EC", algs: []string{"RSA", "EC"}},
+		{text: "SHA384"},
+		{text: "SHA-256"},
+		{text: "AES-256-GCM"},
+		{text: "foo", junk: true},
+		{text: "zz9", junk: true},
+		{text: "v01", junk: true},
+		{text: "ＲＳＡ", junk: true},
+	}...)
+	curveAtoms = []atom{
+		{text: "P-384", curves: []string{p384}},
+		{text: "nist/P-384", curves: []string{p384}},
+		{text: "secp384r1", curves: []string{p384}},
+		{text: "P-256", curves: []string{p256}},
+		{text: "nist/P-521", curves: []string{p521}},
+		{text: "X25519", curves: []string{c255}},
+		{text: "P-256 P-384", curves: []string{p256, p384}},
+		{text: "P-384|P-256", curves: []string{p384, p256}},
+		{text: "ECDSA-P-384", algs: []string{"ECDSA"}, curves: []string{p384}, junk: true},
+		{text: "SecP384r1MLKEM1024", junk: true},
+		{text: "P-384\u00a0", junk: true},
+		{text: "P-384x", junk: true},
 	}
-	curveValues = []fieldValue{
-		{value: "P-384", curves: []string{p384}},
-		{value: "nist/P-384", curves: []string{p384}},
-		{value: "secp384r1", curves: []string{p384}},
-		{value: "ECDSA-P-384", curves: []string{p384}},
-		{value: "P-256", curves: []string{p256}},
-		{value: "nist/P-521", curves: []string{p521}},
-		{value: "X25519", curves: []string{c255}},
-		{value: "P-256-P-384", curves: []string{p256, p384}},
-		{value: "SecP384r1MLKEM1024", unreadable: true},
-		{value: "X25519MLKEM768", unreadable: true},
-		{value: "RSA-P-384", unreadable: true},
-	}
-	sizeValues  = []string{"", "", "", "2048", "3072", "4096"}
-	paramValues = []string{"", "", "", "384", "768", "1024", "87"}
+	canonicalSizes = []string{"256", "384", "521", "512", "768", "1024", "2048", "3072", "4096", "87", "44"}
+	junkSizes      = []string{"1024 ", " 4096", "1024bits", "1,024", "0x400", "04096", "+3072", "3072.0", "4096\u00a0", "-1"}
+	paramSetIDs    = []string{"384", "768", "1024", "87", "256", "512", "P-384", "prime256v1"}
 	// Another asset's algorithm: a certificate's or a signature's. It never
 	// states a fact about this one.
 	otherValues = []string{"", "", "", "ECDSA-P-384", "ecdsa-sha2-nistp384", "ffdhe4096", "RSA-4096", "DH-ffdhe8192", "SecP384r1MLKEM1024", "ML-KEM-1024"}
+	// separators are every printable ASCII punctuation character, the space,
+	// and the Unicode spaces, dashes, commas and invisible characters a name
+	// can carry.
+	separators = append(strings.Split("!\"#$%&'()*+,-./:;<=>?@[\\]^_`{|}~ ", ""), "\u00a0", "\u2013", "\u2014", "\uff0c", "\u200b")
 )
 
-// sample is one generated finding: its metadata and the facts its own fields
-// state.
+// sample is one generated finding: its metadata and every fact its own
+// fields state.
 type sample struct {
-	metadata        map[string]string
-	curves          []string
-	sizes           []int
-	params          []int
-	unreadableCurve bool
-	dhBits          []int
+	metadata map[string]string
+	atom
+	// fieldSizes are keyLength and materialSize; setIDs the numbers in
+	// algorithmParameterSetIdentifier.
+	fieldSizes []int
+	setIDs     []int
+}
+
+func (s *sample) add(a atom) {
+	s.algs = append(s.algs, a.algs...)
+	s.curves = append(s.curves, a.curves...)
+	s.sizes = append(s.sizes, a.sizes...)
+	s.params = append(s.params, a.params...)
+	s.junk = s.junk || a.junk
+}
+
+func pick[T any](r *rand.Rand, pool []T) T { return pool[r.IntN(len(pool))] }
+
+// words splits a spelling on everything but ASCII letters and digits.
+func words(s string) []string {
+	return strings.FieldsFunc(s, func(r rune) bool {
+		return (r < 'a' || r > 'z') && (r < 'A' || r > 'Z') && (r < '0' || r > '9')
+	})
+}
+
+// glues reports whether words at the end of a and the start of b spell one
+// family, curve or group together, as "EC" and "DSA" spell ECDSA: then the
+// facts written down for a and b are not the facts of the joined name.
+func glues(a, b string) bool {
+	left, right := words(a), words(b)
+	for i := range left {
+		for j := 1; j <= len(right); j++ {
+			spelling := strings.Join(append(slices.Clone(left[i:]), right[:j]...), "-")
+			if _, _, ok := Resolve(spelling); ok {
+				return true
+			}
+			if _, ok := ResolveDHGroup(spelling); ok {
+				return true
+			}
+			if c, ok := ResolveCurve(spelling); ok && slices.ContainsFunc(append(c.Aliases, c.Name), func(a string) bool { return normalize(a) == normalize(spelling) }) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// spell joins one to three atoms with random separators, and sometimes
+// swaps the dashes inside an atom for one. Atoms that would glue into
+// another spelling are not put side by side.
+func spell(r *rand.Rand, s *sample, pool []atom) string {
+	var b strings.Builder
+	previous := ""
+	for i := range 1 + r.IntN(3)*r.IntN(2) {
+		a := pick(r, pool)
+		for i > 0 && glues(previous, a.text) {
+			a = pick(r, pool)
+		}
+		previous = a.text
+		s.add(a)
+		text := a.text
+		if r.IntN(4) == 0 {
+			text = strings.ReplaceAll(text, "-", pick(r, separators))
+		}
+		if i > 0 {
+			b.WriteString(pick(r, separators))
+		}
+		b.WriteString(text)
+	}
+	return b.String()
 }
 
 func randomSample(r *rand.Rand) sample {
 	s := sample{metadata: map[string]string{}}
-	set := func(key, value string) {
-		if value != "" {
-			s.metadata[key] = value
+	field := func(key string, pool []atom, odds int) {
+		if r.IntN(odds) == 0 {
+			s.metadata[key] = spell(r, &s, pool)
 		}
 	}
-	for _, field := range []struct {
-		key  string
-		pool []fieldValue
-	}{
-		{"algorithmFamily", familyValues},
-		{"materialAlgorithm", nameValues},
-		{"algorithmName", nameValues},
-		{"ellipticCurve", curveValues},
-		{"materialCurve", curveValues},
-		{"curve", curveValues},
-	} {
-		v := field.pool[r.IntN(len(field.pool))]
-		if r.IntN(2) == 0 && field.key != "algorithmName" {
-			v = fieldValue{} // half the samples leave a field out, so few-field metadata is covered too
-		}
-		set(field.key, v.value)
-		s.curves = append(s.curves, v.curves...)
-		s.dhBits = append(s.dhBits, v.dhBits...)
-		s.params = append(s.params, v.params...)
-		s.unreadableCurve = s.unreadableCurve || v.unreadable
+	field("algorithmFamily", familyAtoms, 2)
+	field("materialAlgorithm", nameAtoms, 3)
+	s.metadata["algorithmName"] = spell(r, &s, nameAtoms)
+	field("classicalAlgorithm", nameAtoms, 8)
+	for _, key := range []string{"ellipticCurve", "materialCurve", "curve"} {
+		field(key, curveAtoms, 3)
 	}
 	for _, key := range []string{"keyLength", "materialSize"} {
-		v := sizeValues[r.IntN(len(sizeValues))]
-		set(key, v)
-		if v != "" {
-			s.sizes = append(s.sizes, positive(v))
+		switch r.IntN(6) {
+		case 0, 1:
+			v := pick(r, canonicalSizes)
+			s.metadata[key] = v
+			n, _ := strconv.Atoi(v)
+			s.fieldSizes = append(s.fieldSizes, n)
+		case 2:
+			s.metadata[key] = pick(r, junkSizes)
+			s.junk = true
 		}
 	}
-	set("algorithmParameterSetIdentifier", paramValues[r.IntN(len(paramValues))])
-	set("certificateAlgorithm", otherValues[r.IntN(len(otherValues))])
-	set("signatureAlgorithm", otherValues[r.IntN(len(otherValues))])
+	if r.IntN(3) == 0 {
+		v := pick(r, paramSetIDs)
+		s.metadata["algorithmParameterSetIdentifier"] = v
+		if n, err := strconv.Atoi(v); err == nil {
+			s.setIDs = append(s.setIDs, n)
+		} else {
+			s.curves = append(s.curves, map[string]string{"P-384": p384, "prime256v1": p256}[v])
+		}
+	}
+	for _, key := range []string{"certificateAlgorithm", "signatureAlgorithm"} {
+		if v := pick(r, otherValues); v != "" {
+			s.metadata[key] = v
+		}
+	}
 	return s
 }
 
 // single reports whether values hold exactly one value, however often.
 func single[T comparable](values []T) bool {
 	return len(values) > 0 && !slices.ContainsFunc(values, func(v T) bool { return v != values[0] })
+}
+
+// oneFactSet says why the sample's own fields do not state one algorithm
+// with one consistent set of facts, or "" when they do. A bare curve names
+// an EC key, an EC key beside an elliptic-curve algorithm is that algorithm,
+// and a hybrid's halves beside it are the hybrid.
+func oneFactSet(s *sample) string {
+	if s.junk {
+		return "a word no algorithm, curve or size explains"
+	}
+	algs := map[string]bool{}
+	for _, a := range s.algs {
+		algs[a] = true
+	}
+	if len(algs) == 0 && len(s.curves) > 0 {
+		algs["EC"] = true
+	}
+	for h := range hybridFacts {
+		if algs[h] {
+			delete(algs, "ML-KEM")
+			delete(algs, "ECDH")
+		}
+	}
+	for a := range algs {
+		if a == "ECDSA" || a == "ECDH" || a == "EdDSA" || strings.Contains(a, "MLKEM") {
+			delete(algs, "EC")
+		}
+	}
+	if len(algs) != 1 {
+		return fmt.Sprintf("names %d algorithms", len(algs))
+	}
+	if len(s.curves) > 0 && !single(s.curves) {
+		return fmt.Sprintf("states curves %v", s.curves)
+	}
+	var alg string
+	for a := range algs {
+		alg = a
+	}
+	numbers := append(slices.Clone(s.sizes), s.fieldSizes...)
+	switch {
+	case hybridFacts[alg].param > 0:
+		h := hybridFacts[alg]
+		if len(s.curves) > 0 && s.curves[0] != h.curve {
+			return "a curve that is not the hybrid's"
+		}
+		for _, n := range append(append(slices.Clone(s.params), s.setIDs...), s.fieldSizes...) {
+			if n != h.param {
+				return fmt.Sprintf("%d beside %s", n, alg)
+			}
+		}
+	case alg == "RSA" || alg == "DSA" || alg == "DH" || alg == "ML-KEM" || alg == "ML-DSA" || alg == "SLH-DSA" || alg == "LMS":
+		if len(s.curves) > 0 {
+			return "a curve beside " + alg
+		}
+		if all := append(append(numbers, s.params...), s.setIDs...); len(all) > 0 && !single(all) {
+			return fmt.Sprintf("states sizes %v", all)
+		}
+	default:
+		for _, n := range numbers {
+			if len(s.curves) == 0 || curveBits[s.curves[0]] != n {
+				return fmt.Sprintf("size %d beside curves %v", n, s.curves)
+			}
+		}
+	}
+	return ""
 }
 
 // needs lists the facts some rule of the profile that names the family
@@ -163,38 +329,14 @@ func needs(p *profile, f Family) (curve, bits, param bool) {
 	return curve, bits, param
 }
 
-// approvalProblem says why an approval is not backed by the asset's own
-// fields, or "" when it is.
-func approvalProblem(p *profile, f Family, s *sample) string {
-	needCurve, needBits, needParam := needs(p, f)
-	sizes := s.sizes
-	if f.Name == "DH" {
-		sizes = append(slices.Clone(sizes), s.dhBits...)
-	}
-	params := s.params
-	if f.PQCStatus == Safe {
-		if n := positive(s.metadata["algorithmParameterSetIdentifier"]); n > 0 {
-			params = append(slices.Clone(params), n)
-		}
-	}
-	switch {
-	case needCurve && (s.unreadableCurve || !single(s.curves)):
-		return fmt.Sprintf("needs one curve, own fields state %v (unreadable %v)", s.curves, s.unreadableCurve)
-	case needBits && !single(sizes):
-		return fmt.Sprintf("needs one key size, own fields state %v", sizes)
-	case needParam && !single(params):
-		return fmt.Sprintf("needs one parameter set, own fields state %v", params)
-	}
-	return ""
-}
-
-// No profile approves an asset unless every curve, key size and parameter set
-// its rules decide by comes from the asset's own fields, and those fields
-// agree. Metadata is generated: own fields, a certificate's and a signature's
-// algorithm, curves that contradict or repeat, and DH groups on families
-// that are not DH.
+// No profile approves an asset unless its own fields, every word of every
+// one, state one algorithm with one consistent set of facts, and those facts
+// include each one the profile's rules decide by. Metadata is generated from
+// atoms joined by any punctuation or Unicode separator: second algorithms,
+// unknown words, curves and sizes that contradict, sizes that are no bare
+// integer, and a certificate's or a signature's algorithm.
 func TestNoApprovalWithoutOneOwnFact(t *testing.T) {
-	const samples = 40000
+	const samples = 60000
 	r := rand.New(rand.NewPCG(4956, 2026))
 	ps := mustProfiles()
 	var failures []string
@@ -211,19 +353,30 @@ func TestNoApprovalWithoutOneOwnFact(t *testing.T) {
 			}
 			approvals++
 			p := &ps[slices.IndexFunc(ps, func(p profile) bool { return p.ID == v.Profile })]
-			if problem := approvalProblem(p, a.Family, &s); problem != "" {
-				failures = append(failures, fmt.Sprintf("%v: %s approves %s; %s", s.metadata, v.Profile, a.Family.Name, problem))
+			problem := oneFactSet(&s)
+			needCurve, needBits, needParam := needs(p, a.Family)
+			switch {
+			case problem != "":
+			case needCurve && len(s.curves) == 0:
+				problem = "no curve"
+			case needBits && len(s.sizes)+len(s.fieldSizes) == 0:
+				problem = "no key size"
+			case needParam && len(s.params)+len(s.setIDs) == 0:
+				problem = "no parameter set"
+			}
+			if problem != "" {
+				failures = append(failures, fmt.Sprintf("%q: %s approves %s; own fields: %s", s.metadata, v.Profile, a.Family.Name, problem))
 			}
 		}
 	}
-	if approvals == 0 {
-		t.Fatal("no sample was approved, so the property says nothing")
+	if approvals < 500 {
+		t.Fatalf("only %d approvals in %d samples, so the property says little", approvals, samples)
 	}
 	for _, f := range failures[:min(len(failures), 25)] {
 		t.Error(f)
 	}
 	if len(failures) > 0 {
-		t.Errorf("%d approvals of %d are not backed by one own fact (%d samples)", len(failures), approvals, samples)
+		t.Errorf("%d approvals of %d are not backed by one consistent fact set (%d samples)", len(failures), approvals, samples)
 	}
 }
 
@@ -262,7 +415,8 @@ func TestAssessOwnFactsAndParts(t *testing.T) {
 		{md("algorithmName", "ecdh-sha2-nistp384,mlkem768x25519-sha256"), Disallowed, notApproved},
 		{md("algorithmName", "ECDSA-P521-X25519MLKEM768"), Disallowed, notApproved},
 		{md("algorithmName", "ecdh-sha2-nistp384,ecdh-sha2-nistp256"), Disallowed, otherCurves},
-		{md("algorithmName", "ecdh-sha2-nistp384,ext-info-c"), Approved, otherCurves},
+		// Words no spelling accounts for leave the approval unverified.
+		{md("algorithmName", "ecdh-sha2-nistp384,ext-info-c"), Unverified, otherCurves},
 		{md("algorithmName", "ML-KEM-1024", "materialAlgorithm", "ML-DSA-87"), Unverified, "ML-DSA-87"},
 	})
 	checkProfile(t, "cnsa-1.0", []profileCase{
@@ -270,4 +424,73 @@ func TestAssessOwnFactsAndParts(t *testing.T) {
 		// CNSA 1.0 does not judge ML-KEM, so it cannot approve the list.
 		{md("algorithmName", "ecdh-sha2-nistp384,mlkem1024"), "", ""},
 	})
+}
+
+// Every input verify round 8 found approved: two algorithms glued by any
+// separator, a DH group beside an elliptic-curve key, compounds of two
+// algorithms, an IKE group whose curve is not the spelled one, sizes that
+// contradict the curve or parameter set or are no bare integer, and a TLS
+// suite whose authentication is RSA.
+func TestNoApprovalForRound8Shapes(t *testing.T) {
+	cases := make([]map[string]string, 0, 90)
+	for _, sep := range []string{"|", "&", "!", "*", "=", " ", ";", "\u00a0", "\u2013", "\u2014", "\uff0c", "\u200b"} {
+		cases = append(cases,
+			md("algorithmName", "ecdh-sha2-nistp256"+sep+"ecdh-sha2-nistp384"),
+			md("algorithmFamily", "ECDH", "algorithmName", "ecdh-sha2-nistp256"+sep+"ecdh-sha2-nistp384"),
+			md("algorithmName", "ECDSA-P-256"+sep+"ECDSA-P-384"),
+			md("algorithmName", "ecdh-sha2-nistp384"+sep+"diffie-hellman-group1-sha1"),
+			md("algorithmName", "ECDSA-P-384"+sep+"X448MLKEM1024"),
+		)
+	}
+	cases = append(cases,
+		md("algorithmName", "DH19-P384"),
+		md("algorithmName", "DH31-P384"),
+		md("algorithmFamily", "ECDH", "algorithmName", "ECDH-P-384", "materialAlgorithm", "ffdhe2048"),
+		md("algorithmFamily", "ECDH", "algorithmName", "ECDH-P-384", "materialAlgorithm", "diffie-hellman-group1-sha1"),
+		md("algorithmName", "ECDSA-P-384-RSA-1024"),
+		md("algorithmName", "ECDSA-P-384-DSA"),
+		md("algorithmName", "ECDSA-P-384/DSA"),
+		md("algorithmName", "ECDH-P-384-DH-1024"),
+		md("algorithmName", "ecdh-sha2-nistp384-diffie-hellman-group1-sha1"),
+		md("algorithmName", "ML-DSA-87-SLH-DSA"),
+		md("algorithmName", "ML-DSA-87+SLH-DSA"),
+		md("algorithmName", "RSA/ECDSA", "keyLength", "4096"),
+		md("algorithmFamily", "ECDSA", "ellipticCurve", "nist/P-384", "keyLength", "256"),
+		md("algorithmFamily", "ML-KEM", "algorithmName", "ML-KEM-1024", "keyLength", "512"),
+		md("algorithmName", "SecP384r1MLKEM1024", "keyLength", "256"),
+		md("algorithmFamily", "RSA", "keyLength", "1024 ", "materialSize", "4096"),
+		md("algorithmFamily", "RSA", "keyLength", "1,024", "materialSize", "4096"),
+		md("algorithmFamily", "RSA", "keyLength", "0x400", "materialSize", "4096"),
+		md("algorithmFamily", "DH", "algorithmName", "ffdhe4096", "keyLength", "1024bits"),
+		md("algorithmName", "TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384", "ellipticCurve", "secp384r1"),
+		md("algorithmName", "DH16-P-256"),
+		md("algorithmName", "ML-KEM-1024", "algorithmParameterSetIdentifier", "512"),
+		md("algorithmName", "ECDSA", "ellipticCurve", "P-384", "algorithmParameterSetIdentifier", "P-256"),
+	)
+	for _, m := range cases {
+		a, ok := AssetFromMetadata(m)
+		if !ok {
+			continue
+		}
+		for _, v := range Assess(a) {
+			if v.Outcome == Approved {
+				t.Errorf("%q: %s approves %s", m, v.Profile, a.Family.Name)
+			}
+		}
+	}
+}
+
+// The gate withholds an approval but keeps the verdict: unverified, naming
+// the identity, with the clause that would have approved.
+func TestGateGivesUnverifiedIdentity(t *testing.T) {
+	a, _ := AssetFromMetadata(md("algorithmName", "ECDSA-P-384|ECDSA-P-384", "keyLength", "256"))
+	for _, v := range Assess(a) {
+		if v.Profile == "cnsa-1.0" && (v.Outcome != Unverified || !slices.Equal(v.Missing, []Fact{FactIdentity}) || !strings.Contains(v.Clause, "P-384")) {
+			t.Errorf("cnsa-1.0 = %+v; want unverified, missing identity, the P-384 clause", v)
+		}
+	}
+	a, _ = AssetFromMetadata(md("algorithmName", "ECDSA-P-384|ECDSA-P-384", "keyLength", "384"))
+	if v := Assess(a); !slices.ContainsFunc(v, func(v Verdict) bool { return v.Profile == "cnsa-1.0" && v.Outcome == Approved }) {
+		t.Errorf("a repeated name and the curve's own size: %+v; want cnsa-1.0 approved", v)
+	}
 }

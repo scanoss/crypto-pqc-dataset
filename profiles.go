@@ -51,9 +51,13 @@ const (
 	// FactUseCase is the deployment context a source decides by, such as a
 	// protocol standard or an interoperability requirement.
 	FactUseCase Fact = "use_case"
+	// FactIdentity is one algorithm with one consistent set of facts: Assess
+	// names it when the asset's own fields hold an unknown word, a second
+	// algorithm, or a curve, size or parameter set that disagrees.
+	FactIdentity Fact = "identity"
 )
 
-var facts = map[Fact]bool{FactCurve: true, FactDHGroup: true, FactParameter: true, FactKeyBits: true, FactOperation: true, FactUseCase: true}
+var facts = map[Fact]bool{FactCurve: true, FactDHGroup: true, FactParameter: true, FactKeyBits: true, FactOperation: true, FactUseCase: true, FactIdentity: true}
 
 // CitationKind says whether a profile cites the issuing document itself.
 type CitationKind string
@@ -115,6 +119,11 @@ type Asset struct {
 	// a hybrid beside another algorithm as in "ECDSA-P521-X25519MLKEM768", or
 	// a name of another family. Assess judges each.
 	Parts []Asset
+
+	// doubt is why the metadata the asset was built from does not state one
+	// consistent set of facts that are the asset's (see approvalDoubt); an
+	// asset with a doubt is never approved.
+	doubt string
 }
 
 // modulusFamilies are the finite-field families, which name no curve.
@@ -141,6 +150,7 @@ func AssetFromMetadata(metadata map[string]string) (Asset, bool) {
 		return Asset{}, false
 	}
 	a.Parts = partsOf(metadata, a.Family)
+	a.doubt = approvalDoubt(metadata, a)
 	return a, true
 }
 
@@ -160,7 +170,7 @@ func partsOf(metadata map[string]string, f Family) []Asset {
 	for _, key := range ownNames {
 		algorithms := algorithmsIn(metadata[key])
 		if len(algorithms) == 1 {
-			g, ok := Classify(map[string]string{key: algorithms[0]})
+			g, ok := familyOf(map[string]string{key: algorithms[0]})
 			if !ok || g.Name == f.Name || g.PQCStatus == NotApplicable ||
 				(g.PQCStatus == Safe && f.PQCStatus == Hybrid) || (g.Name == "EC" && mayHaveCurve(f)) {
 				continue
@@ -386,9 +396,11 @@ func positive(s string) int {
 // Assess judges an asset against every profile whose rules name its family,
 // in profiles.yaml order; a profile that does not cover the family gives no
 // verdict. An asset with parts gets, from each profile, the least favorable
-// verdict across the asset and its parts, so it is approved only when the
-// profile approves each one: a profile that approves some and does not judge
-// another gives no verdict.
+// verdict across the asset and its parts, and no verdict from a profile that
+// approves some and does not judge another. An approval of an asset built from
+// metadata stands only when that metadata states one algorithm and one
+// consistent set of facts, every token accounted for; otherwise it is
+// Unverified, missing FactIdentity.
 //
 //nolint:gocritic // Asset is a value callers build inline; one copy per call is cheaper than an API that takes a pointer.
 func Assess(asset Asset) []Verdict {
@@ -411,7 +423,11 @@ func Assess(asset Asset) []Verdict {
 				worst = v
 			}
 		}
-		if worst.Outcome != "" && (worst.Outcome != Approved || !unjudged) {
+		switch {
+		case worst.Outcome == Approved && unjudged:
+		case worst.Outcome == Approved && asset.doubt != "":
+			out = append(out, Verdict{Profile: worst.Profile, Outcome: Unverified, Clause: worst.Clause, Missing: []Fact{FactIdentity}})
+		case worst.Outcome != "":
 			out = append(out, worst)
 		}
 	}

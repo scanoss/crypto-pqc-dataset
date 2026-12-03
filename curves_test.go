@@ -158,12 +158,13 @@ func TestResolveDHGroupSizes(t *testing.T) {
 // spelling, and every row is complete.
 func TestRegistriesRejectBadRows(t *testing.T) {
 	for name, yaml := range map[string]string{
-		"duplicate alias": "curves:\n  - {name: nist/P-256, class: weierstrass, aliases: [P256]}\n  - {name: nist/P-384, class: weierstrass, aliases: [p-256]}\n",
-		"bad class":       "curves:\n  - {name: nist/P-256, class: round}\n",
-		"bare name":       "curves:\n  - {name: P-256, class: weierstrass}\n",
+		"duplicate alias": "curves:\n  - {name: nist/P-256, class: weierstrass, bits: 256, aliases: [P256]}\n  - {name: nist/P-384, class: weierstrass, bits: 384, aliases: [p-256]}\n",
+		"bad class":       "curves:\n  - {name: nist/P-256, class: round, bits: 256}\n",
+		"bare name":       "curves:\n  - {name: P-256, class: weierstrass, bits: 256}\n",
+		"curve no bits":   "curves:\n  - {name: nist/P-256, class: weierstrass}\n",
 		"group no bits":   "dh_groups:\n  - {name: ffdhe2048, source: RFC 7919}\n",
 		"group no source": "dh_groups:\n  - {name: ffdhe2048, bits: 2048}\n",
-		"unknown key":     "curves:\n  - {name: nist/P-256, class: weierstrass, bits: 256}\n",
+		"unknown key":     "curves:\n  - {name: nist/P-256, class: weierstrass, bits: 256, size: 256}\n",
 	} {
 		if _, err := parse([]byte("version: 1.0.0\n" + yaml)); err == nil {
 			t.Errorf("%s: parse accepted it", name)

@@ -26,9 +26,11 @@ var curveClasses = map[CurveClass]bool{Weierstrass: true, Montgomery: true, Edwa
 // Curve is one named elliptic curve. The zero Curve is an unknown curve.
 type Curve struct {
 	// Name is the CycloneDX 1.7 ellipticCurve spelling, such as "nist/P-256".
-	Name    string     `yaml:"name"`
-	Class   CurveClass `yaml:"class"`
-	Aliases []string   `yaml:"aliases"`
+	Name  string     `yaml:"name"`
+	Class CurveClass `yaml:"class"`
+	// Bits is the key size, such as 384 on P-384 and 256 on Ed25519.
+	Bits    int      `yaml:"bits"`
+	Aliases []string `yaml:"aliases"`
 }
 
 // DHGroup is one named finite-field Diffie-Hellman group. The zero DHGroup is
@@ -88,6 +90,8 @@ func validCurve(c Curve) error {
 		return fmt.Errorf("curve %q: name is not a CycloneDX family/name spelling", c.Name)
 	case !curveClasses[c.Class]:
 		return fmt.Errorf("curve %q: invalid class %q", c.Name, c.Class)
+	case c.Bits <= 0:
+		return fmt.Errorf("curve %q: bits is required", c.Name)
 	}
 	return nil
 }

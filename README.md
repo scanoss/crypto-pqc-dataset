@@ -148,7 +148,7 @@ A profile encodes one published list. Its verdict on an asset is one of:
 | `approved` | The list approves it. |
 | `deprecated` | The list deprecates it after `DeprecatedAfter`, or disallows it after `DisallowedAfter`; a zero date is a milestone the list does not set. |
 | `disallowed` | The list disallows it, or flags it as not approved. |
-| `unverified` | The list's decision depends on a fact the finding does not carry, listed in `Missing`: `curve`, `dh_group`, `parameter` or `key_bits`, or a fact a scan never sees, `operation` (key agreement or signature) or `use_case` (the deployment's protocol or interoperability needs). An ECDSA finding with no curve is unverified under NSA PP-26-4956, never approved. |
+| `unverified` | The list's decision depends on a fact the finding does not carry, listed in `Missing`: `curve`, `dh_group`, `parameter` or `key_bits`, or a fact a scan never sees, `operation` (key agreement or signature) or `use_case` (the deployment's protocol or interoperability needs), or `identity` when the finding's own fields do not state one algorithm with one consistent set of facts (see "The approval gate"). An ECDSA finding with no curve is unverified under NSA PP-26-4956, never approved. |
 
 A profile gives no verdict on a family none of its rules names; CNSA 1.0, for example, says nothing
 about ML-KEM. The profiles cover public-key algorithms, plus TDEA and SHA-1 in SP 800-131A;
@@ -201,6 +201,34 @@ ECDH or ECDSA.
 The asset itself is judged too, so a list whose entries are each approved but name different curves
 (`ecdh-sha2-nistp384,ecdh-sha2-nistp521`) is `unverified`: the list as a whole states two curves.
 
+### The approval gate
+
+An approval of an asset built by `AssetFromMetadata` stands only when its own fields, read
+closed-world, state one algorithm and one consistent set of facts. The fields read are
+`algorithmFamily`, `materialAlgorithm`, `algorithmName`, `classicalAlgorithm`, `ellipticCurve`,
+`materialCurve`, `curve`, `keyLength`, `materialSize` and `algorithmParameterSetIdentifier`. A name
+is split into words on every character that is not a letter or a digit (any punctuation, a
+non-breaking space, a dash, a fullwidth comma, a zero-width space) and on `with`, and each run of
+words must spell a family, a curve, a DH group or a cipher mode. The approval becomes `unverified`,
+missing `identity`, when:
+
+- a word spells nothing (`ecdh-sha2-nistp384,ext-info-c`, `ssh-ed25519`);
+- the fields name two public-key algorithms (`ECDSA-P-384-RSA-1024`, `ML-DSA-87-SLH-DSA`,
+  `ecdh-sha2-nistp256|ecdh-sha2-nistp384` with its two curves, `ECDH-P-384` beside
+  `materialAlgorithm: ffdhe2048`, the dataset's own `RSA/ECDSA` alias, or a TLS suite with RSA
+  authentication). A bare curve or EC key beside ECDH or ECDSA, a hybrid's own halves beside it, and
+  hashes and ciphers are no second algorithm;
+- they state two curves, including the curve of an IKE group number (`DH19-P384`: group 19 is P-256);
+- a size disagrees with the curve's `bits` (`ellipticCurve: P-384` with `keyLength: 256`), with
+  the parameter set (`ML-KEM-1024` with `keyLength: 512`) or with another size, or a curve sits
+  beside a finite-field or post-quantum key (`DH16-P-256`);
+- `keyLength` or `materialSize` is not a bare positive integer (`1024 `, `1024bits`, `1,024`,
+  `0x400`), or `algorithmParameterSetIdentifier` is neither that nor one curve;
+- the facts read this way are not the ones the asset carries.
+
+The gate never gives another verdict and never adds an approval. Every other verdict comes from the
+rules above.
+
 ### Changing a list
 
 Edit [`profiles.yaml`](profiles.yaml) and add rows to that profile's table in `profiles_test.go`;
@@ -235,6 +263,7 @@ The data lives in [`dataset.yaml`](dataset.yaml) and is embedded at build time.
 | `families[].curve` | Hybrids only: the registry curve of the classical half, such as `nist/P-384` on `SecP384r1MLKEM1024`. A hybrid's spelling is never a curve alias. |
 | `curves[].name` | The CycloneDX 1.7 `ellipticCurve` spelling, such as `nist/P-256`. |
 | `curves[].class` | `weierstrass`, `montgomery`, `edwards`, or `pairing-friendly` for a curve built for pairings. |
+| `curves[].bits` | The key size: a `keyLength` or `materialSize` beside the curve must state it for an approval to stand. |
 | `curves[].aliases` | Other spellings: SECG, X9.62, SSH, JOSE and library names. |
 | `dh_groups[]` | A finite-field group: `name`, modulus `bits`, defining `source` and `aliases`. |
 
