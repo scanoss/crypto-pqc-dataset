@@ -466,13 +466,13 @@ curves:
     aliases: ["SM2", "curveSM2", "sm2p256v1"]
   - name: "other/Curve25519"
     class: montgomery
-    aliases: ["Curve25519", "X25519"]
+    aliases: ["Curve25519", "X25519", "crypto_box", "crypto_box-XSalsa20Poly1305", "crypto_box-XChaCha20Poly1305"]
   - name: "other/Curve448"
     class: montgomery
     aliases: ["Curve448", "X448"]
   - name: "other/Ed25519"
     class: edwards
-    aliases: ["Ed25519", "Edwards25519"]
+    aliases: ["Ed25519", "Edwards25519", "crypto_sign"]
   - name: "other/Ed448"
     class: edwards
     aliases: ["Ed448", "Edwards448", "Ed448-Goldilocks"]

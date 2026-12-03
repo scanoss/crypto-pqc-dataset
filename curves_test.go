@@ -65,6 +65,9 @@ func TestResolveCurveOnProducerNames(t *testing.T) {
 		"BLS12-381 pairing":               "bls/BLS12-381",
 		"BN254 (bn128) pairing":           "bn/bn254",
 		"Edwards25519":                    "other/Ed25519",
+		"crypto_box-XSalsa20Poly1305":     "other/Curve25519",
+		"crypto_box_seal":                 "other/Curve25519",
+		"crypto_sign_detached":            "other/Ed25519",
 		"ssh-mldsa87-p384":                "nist/P-384",
 		"ssh-mldsa44-ed25519@openssh.com": "other/Ed25519",
 	} {
