@@ -1,4 +1,5 @@
-# Classify({algorithmName: name}) at v1.4.0: name, family, status. Generated from the v1.4.0 tag.
+# Classify({algorithmName: name}) at v1.4.0: name, family, status. Generated from the v1.4.0 tag:
+# 11,134 names from the round-3 audit, then the pre-hash and mlkem768nistp256 names.
 3DES	3DES	not_applicable
 3DES-1024	3DES	not_applicable
 3DES-2048	3DES	not_applicable
@@ -11133,3 +11134,21 @@ zksnark	zkSNARK	vulnerable
 zuc	ZUC	not_applicable
 zuc-128		unassessed
 zuc-256		unassessed
+HashML-DSA	DSA	vulnerable
+HashML-DSA-44	DSA	vulnerable
+HashML-DSA-65	DSA	vulnerable
+HashML-DSA-87	DSA	vulnerable
+HashML-DSA-44-SHA512	DSA	vulnerable
+HashML-DSA-65-SHA512	DSA	vulnerable
+HashML-DSA-87-SHA512	DSA	vulnerable
+HashSLH-DSA	DSA	vulnerable
+HashSLH-DSA-SHA2-128s	DSA	vulnerable
+HashSLH-DSA-SHAKE-256f	DSA	vulnerable
+ML-DSA-87-SHA512	ML-DSA	safe
+id-ml-dsa-87	ML-DSA	safe
+id-hash-ml-dsa-87-with-sha512	ML-DSA	safe
+RSA-HashML-DSA-87	RSA	vulnerable
+ECDSA-HashML-DSA-44	ECDSA	vulnerable
+RSA-ML-DSA-87	Hybrid	hybrid
+mlkem768nistp256-sha256		unassessed
+ssh-mlkem768nistp256-sha256		unassessed
