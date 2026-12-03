@@ -159,7 +159,7 @@ symmetric key sizes and hash sizes are not judged yet.
 | `nsa-pp-26-4956` | NSA, *Immediate Actions to Push Toward Post-Quantum*, PP-26-4956 (December 2026): the Action 1 inventory list, Actions 2 and 3, and the Appendix tables. |
 | `cnsa-2.0` | CNSS Policy 15 (March 2025), as reproduced in PP-26-4956 Appendix Table I, with the PP-22-1338 timing. |
 | `cnsa-1.0` | CNSS Policy 15 (October 2016), as reproduced in PP-26-4956 Appendix Table II. |
-| `nist-ir-8547` | NIST IR 8547 (October 2026), Tables 2 to 5: the same quantum schedule `pqc_status` deadlines carry. |
+| `nist-ir-8547` | NIST IR 8547 (October 2026), Tables 2 to 5: for keys of 112 bits or more, the same quantum schedule `pqc_status` deadlines carry. Hybrids are approved only where Sec. 3.2.1 allows them today (an SP 800-56A ECDH half). |
 | `nist-sp800-131a-r3` | NIST SP 800-131A Rev. 3 initial public draft (October 2024): the classical transitions. |
 
 ### Facts an asset carries

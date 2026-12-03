@@ -137,45 +137,56 @@ profiles:
     citation_kind: primary
     effective: 2026-10-27
     rules:
-      - families: [ECDSA]
+      # Tables 2 and 4 cover 112 bits of classical security or more; below
+      # that SP 800-131A already disallows, so this profile gives no verdict.
+      - families: [ECDSA, EC]
+        curves: &nist-112-bit-curves [nist/P-224, nist/P-256, nist/P-384, nist/P-521, nist/K-233, nist/K-283, nist/K-409, nist/K-571,
+                 nist/B-233, nist/B-283, nist/B-409, nist/B-571, secg/secp256k1,
+                 brainpool/brainpoolP224r1, brainpool/brainpoolP224t1, brainpool/brainpoolP256r1, brainpool/brainpoolP256t1,
+                 brainpool/brainpoolP320r1, brainpool/brainpoolP320t1, brainpool/brainpoolP384r1, brainpool/brainpoolP384t1,
+                 brainpool/brainpoolP512r1, brainpool/brainpoolP512t1]
         outcome: deprecated
         deprecated_after: 2030-12-31
         disallowed_after: 2035-12-31
-        clause: "Table 2: ECDSA, deprecated after 2030, disallowed after 2035"
+        clause: "Table 2: ECDSA at 112 bits or more, deprecated after 2030, disallowed after 2035 (Table 4 for elliptic-curve key establishment)"
       - families: [EdDSA]
         outcome: deprecated
         deprecated_after: 2030-12-31
         disallowed_after: 2035-12-31
-        clause: "Table 2: EdDSA, deprecated after 2030, disallowed after 2035"
+        clause: "Table 2: EdDSA at 128 bits or more, deprecated after 2030, disallowed after 2035"
       - families: [RSA]
+        min_key_bits: 2048
         outcome: deprecated
         deprecated_after: 2030-12-31
         disallowed_after: 2035-12-31
-        clause: "Tables 2 and 4: RSA signatures and key establishment, deprecated after 2030, disallowed after 2035"
-      - families: [EC]
+        clause: "Tables 2 and 4: RSA at 112 bits or more (len(n) >= 2048), deprecated after 2030, disallowed after 2035"
+      - families: [ECDH, MQV]
+        curves: *nist-112-bit-curves
         outcome: deprecated
         deprecated_after: 2030-12-31
         disallowed_after: 2035-12-31
-        clause: "Tables 2 and 4: elliptic-curve signatures and key establishment, deprecated after 2030, disallowed after 2035"
+        clause: "Table 4: elliptic curve DH and MQV at 112 bits or more, deprecated after 2030, disallowed after 2035"
       - families: [ECDH]
+        curves: [other/Curve25519, other/Curve448]
         outcome: deprecated
         deprecated_after: 2030-12-31
         disallowed_after: 2035-12-31
-        clause: "Table 4: elliptic curve DH and MQV, deprecated after 2030, disallowed after 2035"
-      - families: [DH, MQV]
+        clause: "Sec. 4.1.2: NIST will deprecate all quantum-vulnerable cryptography after 2030 and disallow its use under NIST standards and guidelines after 2035"
+      - families: [DH]
+        min_key_bits: 2048
         outcome: deprecated
         deprecated_after: 2030-12-31
         disallowed_after: 2035-12-31
-        clause: "Table 4: finite field DH and MQV (and elliptic curve MQV), deprecated after 2030, disallowed after 2035"
+        clause: "Table 4: finite field DH and MQV at 112 bits or more (len(p) >= 2048), deprecated after 2030, disallowed after 2035"
       - families: [ML-KEM]
         outcome: approved
         clause: "Table 5: ML-KEM-512, ML-KEM-768 and ML-KEM-1024"
       - families: [ML-DSA, SLH-DSA, LMS, XMSS]
         outcome: approved
         clause: "Table 3: ML-DSA, SLH-DSA, LMS/HSS and XMSS/XMSS^MT"
-      - families: [X25519MLKEM768, SecP256r1MLKEM768, SecP384r1MLKEM1024, X-Wing, Composite-ML-KEM]
+      - families: [SecP256r1MLKEM768, SecP384r1MLKEM1024]
         outcome: approved
-        clause: "Sec. 4.1.2 and 3.2.1: a composite key-establishment technique is allowed when one input comes from an approved scheme (here ML-KEM)"
+        clause: "Sec. 3.2.1: NIST currently allows the SP 800-56C composite of a shared secret from SP 800-56A (here ECDH on P-256 or P-384) and one from another scheme"
 
   - id: nist-sp800-131a-r3
     issuer: "NIST"

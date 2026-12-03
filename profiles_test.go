@@ -144,17 +144,24 @@ func TestProfileCNSA1(t *testing.T) {
 // NIST IR 8547 (October 2026) Tables 2 to 5 and Sec. 4.1.2.
 func TestProfileNISTIR8547(t *testing.T) {
 	checkProfile(t, "nist-ir-8547", []profileCase{
-		{md("algorithmFamily", "ECDSA"), Deprecated, "Table 2: ECDSA"},
+		{md("algorithmFamily", "ECDSA", "ellipticCurve", "P-256"), Deprecated, "Table 2: ECDSA"},
+		{md("algorithmFamily", "ECDSA"), Unverified, "Table 2: ECDSA"},
+		{md("algorithmFamily", "ECDSA", "ellipticCurve", "P-192"), "", ""},
 		{md("algorithmFamily", "EdDSA", "algorithmName", "Ed25519"), Deprecated, "Table 2: EdDSA"},
 		{md("algorithmFamily", "RSA", "keyLength", "4096"), Deprecated, "Tables 2 and 4: RSA"},
-		{md("algorithmFamily", "ECDH", "algorithmName", "X25519"), Deprecated, "Table 4: elliptic curve DH"},
-		{md("algorithmFamily", "DH"), Deprecated, "Table 4: finite field DH"},
-		{md("algorithmName", "ECMQV"), Deprecated, "Table 4"},
+		{md("algorithmFamily", "RSA", "keyLength", "1024"), "", ""},
+		{md("algorithmFamily", "RSA"), Unverified, "Tables 2 and 4: RSA"},
+		{md("algorithmFamily", "ECDH", "algorithmName", "X25519"), Deprecated, "Sec. 4.1.2"},
+		{md("algorithmFamily", "ECDH", "algorithmName", "secp384r1"), Deprecated, "Table 4: elliptic curve DH"},
+		{md("algorithmFamily", "DH", "algorithmName", "ffdhe2048"), Deprecated, "Table 4: finite field DH"},
+		{md("algorithmFamily", "DH"), Unverified, "Table 4: finite field DH"},
+		{md("algorithmName", "ECMQV", "ellipticCurve", "P-384"), Deprecated, "Table 4"},
 		{md("algorithmName", "ML-KEM-512"), Approved, "Table 5"},
 		{md("algorithmFamily", "ML-KEM"), Approved, "Table 5"},
 		{md("algorithmName", "ML-DSA-44"), Approved, "Table 3"},
 		{md("algorithmName", "SLH-DSA"), Approved, "Table 3"},
-		{md("algorithmFamily", "ML-KEM", "algorithmName", "X25519MLKEM768"), Approved, "Sec. 4.1.2"},
+		{md("algorithmFamily", "ML-KEM", "algorithmName", "SecP256r1MLKEM768"), Approved, "Sec. 3.2.1"},
+		{md("algorithmFamily", "ML-KEM", "algorithmName", "X25519MLKEM768"), "", ""},
 		{md("algorithmFamily", "DSA"), "", ""},
 		{md("algorithmName", "secp256k1"), "", ""},
 	})
@@ -194,12 +201,13 @@ func TestProfileNISTSP800131A(t *testing.T) {
 	})
 }
 
-// The quantum schedule nist-ir-8547 gives is the one pqc_status's deadlines
-// carry, family for family.
+// For a key of 112 bits or more, the quantum schedule nist-ir-8547 gives is
+// the one pqc_status's deadlines carry, family for family.
 func TestNISTIR8547MatchesFamilyDeadlines(t *testing.T) {
 	for _, f := range Families() {
 		d, dated := f.Deadline(SourceNISTIR8547)
-		v, judged := verdictOf(Assess(Asset{Family: f}), "nist-ir-8547")
+		p256, _ := ResolveCurve("P-256")
+		v, judged := verdictOf(Assess(Asset{Family: f, Curve: p256, KeyBits: 3072}), "nist-ir-8547")
 		if dated != (judged && v.Outcome == Deprecated) {
 			t.Errorf("%s: NIST IR 8547 deadline %v, profile verdict %+v", f.Name, dated, v)
 			continue
@@ -323,7 +331,7 @@ func TestProfilesRejectBadYAML(t *testing.T) {
 
 // Dates come through as calendar days in UTC.
 func TestVerdictDates(t *testing.T) {
-	a, _ := AssetFromMetadata(map[string]string{"algorithmName": "RSA-2048"})
+	a, _ := AssetFromMetadata(map[string]string{"algorithmFamily": "RSA", "keyLength": "2048"})
 	v, _ := verdictOf(Assess(a), "nist-ir-8547")
 	want := time.Date(2030, 12, 31, 0, 0, 0, 0, time.UTC)
 	if !v.DeprecatedAfter.Equal(want) {
