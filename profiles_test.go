@@ -79,9 +79,9 @@ func TestProfileNSAPP264956(t *testing.T) {
 		{md("algorithmFamily", "DH", "algorithmName", "ffdhe2048"), Disallowed, "deprecated Diffie-Hellman groups"},
 		{md("algorithmFamily", "DH", "algorithmName", "ffdhe3072"), Approved, "minimum 3072-bit modulus"},
 		{md("algorithmFamily", "DH"), Unverified, "minimum 3072-bit modulus"},
-		{md("algorithmName", "RSA-3072"), Approved, "RSA 3K"},
+		{md("algorithmFamily", "RSA", "keyLength", "3072"), Approved, "RSA 3K"},
 		{md("algorithmFamily", "RSA", "keyLength", "4096"), Approved, "RSA 3K"},
-		{md("algorithmName", "RSA-2048"), Disallowed, "2K for legacy support"},
+		{md("algorithmFamily", "RSA", "keyLength", "2048"), Disallowed, "2K for legacy support"},
 		{md("algorithmFamily", "RSA"), Unverified, "RSA 3K"},
 		{md("algorithmName", "ML-KEM-1024"), Approved, "ML-KEM-1024"},
 		{md("algorithmName", "ML-KEM-768"), Disallowed, "not approved in CNSA 2.0"},
@@ -117,7 +117,7 @@ func TestProfileCNSA2(t *testing.T) {
 		{md("algorithmName", "FrodoKEM"), Disallowed, "ML-KEM-1024 and ML-DSA-87"},
 		{md("algorithmFamily", "ML-KEM", "algorithmName", "SecP384r1MLKEM1024"), Unverified, "hybrid solutions may be allowed or required"},
 		{md("algorithmFamily", "ML-KEM", "algorithmName", "X25519MLKEM768"), Disallowed, "ML-KEM-1024 and ML-DSA-87"},
-		{md("algorithmName", "RSA-4096"), Deprecated, "exclusively use CNSA 2.0 by 2030"},
+		{md("algorithmFamily", "RSA", "keyLength", "4096"), Deprecated, "exclusively use CNSA 2.0 by 2030"},
 		{md("algorithmFamily", "ECDH", "algorithmName", "secp384r1"), Deprecated, "exclusively use CNSA 2.0 by 2030"},
 		{md("algorithmFamily", "AES", "algorithmName", "AES-256-GCM"), "", ""},
 	})
@@ -132,8 +132,8 @@ func TestProfileCNSA1(t *testing.T) {
 		{md("algorithmFamily", "ECDSA"), Unverified, "use Curve P-384"},
 		{md("algorithmFamily", "DH", "algorithmName", "modp3072"), Approved, "minimum 3072-bit modulus"},
 		{md("algorithmFamily", "DH", "algorithmName", "DH14"), Disallowed, "minimum 3072-bit modulus"},
-		{md("algorithmName", "RSA-3072"), Approved, "minimum 3072-bit modulus"},
-		{md("algorithmName", "RSA-2048"), Disallowed, "minimum 3072-bit modulus"},
+		{md("algorithmFamily", "RSA", "keyLength", "3072"), Approved, "minimum 3072-bit modulus"},
+		{md("algorithmFamily", "RSA", "keyLength", "2048"), Disallowed, "minimum 3072-bit modulus"},
 		{md("algorithmFamily", "RSA"), Unverified, "minimum 3072-bit modulus"},
 		{md("algorithmFamily", "EdDSA", "algorithmName", "Ed448"), Disallowed, "ECDH, ECDSA, DH and RSA"},
 		{md("algorithmFamily", "DSA"), Disallowed, "ECDH, ECDSA, DH and RSA"},
@@ -146,7 +146,7 @@ func TestProfileNISTIR8547(t *testing.T) {
 	checkProfile(t, "nist-ir-8547", []profileCase{
 		{md("algorithmFamily", "ECDSA"), Deprecated, "Table 2: ECDSA"},
 		{md("algorithmFamily", "EdDSA", "algorithmName", "Ed25519"), Deprecated, "Table 2: EdDSA"},
-		{md("algorithmName", "RSA-4096"), Deprecated, "Tables 2 and 4: RSA"},
+		{md("algorithmFamily", "RSA", "keyLength", "4096"), Deprecated, "Tables 2 and 4: RSA"},
 		{md("algorithmFamily", "ECDH", "algorithmName", "X25519"), Deprecated, "Table 4: elliptic curve DH"},
 		{md("algorithmFamily", "DH"), Deprecated, "Table 4: finite field DH"},
 		{md("algorithmName", "ECMQV"), Deprecated, "Table 4"},
@@ -176,10 +176,13 @@ func TestProfileNISTSP800131A(t *testing.T) {
 		{md("algorithmName", "ECDHE-ECDSA-AES256-GCM-SHA384"), Unverified, "Table 5"},
 		{md("algorithmFamily", "ECDH", "algorithmName", "X25519"), Disallowed, "outside SP 800-186"},
 		{md("algorithmFamily", "ECDSA"), Unverified, "Table 3: ECDSA"},
-		{md("algorithmName", "RSA-3072"), Approved, "len(n) >= 3072"},
-		{md("algorithmName", "RSA-2048"), Deprecated, "acceptable through 2030"},
-		{md("algorithmName", "RSA-1024"), Disallowed, "below 112 bits"},
+		{md("algorithmFamily", "RSA", "keyLength", "3072"), Approved, "len(n) >= 3072"},
+		{md("algorithmFamily", "RSA", "keyLength", "2048"), Deprecated, "acceptable through 2030"},
+		{md("algorithmFamily", "RSA", "keyLength", "1024"), Disallowed, "below 112 bits"},
 		{md("algorithmFamily", "RSA"), Unverified, "len(n) >= 3072"},
+		{md("algorithmName", "RSA-OAEP-256"), Unverified, "len(n) >= 3072"},
+		{md("algorithmName", "RSA-OAEP-512"), Unverified, "len(n) >= 3072"},
+		{md("algorithmName", "RSA-1_5"), Unverified, "len(n) >= 3072"},
 		{md("algorithmFamily", "DH", "algorithmName", "ffdhe4096"), Approved, "X = 3072 to 8192"},
 		{md("algorithmFamily", "DH", "algorithmName", "diffie-hellman-group14-sha256"), Deprecated, "MODP-2048"},
 		{md("algorithmFamily", "DH", "algorithmName", "DH2"), Disallowed, "below 112 bits"},
@@ -264,10 +267,10 @@ func TestANewProfileIsDataOnly(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for name, want := range map[string]Outcome{"RSA-2048": Disallowed, "RSA-3072": Disallowed, "RSA-4096": Approved, "RSA": Unverified} {
-		a, _ := AssetFromMetadata(map[string]string{"algorithmName": name})
+	for bits, want := range map[string]Outcome{"2048": Disallowed, "3072": Disallowed, "4096": Approved, "": Unverified} {
+		a, _ := AssetFromMetadata(map[string]string{"algorithmFamily": "RSA", "keyLength": bits})
 		if v, ok := ps[0].assess(&a); !ok || v.Outcome != want {
-			t.Errorf("%s = %s, %v; want %s", name, v.Outcome, ok, want)
+			t.Errorf("RSA %q bits = %s, %v; want %s", bits, v.Outcome, ok, want)
 		}
 	}
 }
@@ -370,7 +373,10 @@ func TestAssetFromMetadata(t *testing.T) {
 		{md("algorithmFamily", "ECDSA", "ellipticCurve", "nist/P-521", "materialCurve", "P-384"), Asset{Curve: Curve{Name: "nist/P-521"}}},
 		{md("algorithmFamily", "ML-KEM", "algorithmParameterSetIdentifier", "768"), Asset{Parameter: 768}},
 		{md("algorithmName", "ML-DSA-87"), Asset{Name: "ML-DSA-87", Parameter: 87}},
-		{md("algorithmName", "RSA-2048"), Asset{Name: "RSA-2048", Parameter: 2048, KeyBits: 2048}},
+		// A number in an RSA name is no key size: the 256 in RSA-OAEP-256 is the hash.
+		{md("algorithmName", "RSA-2048"), Asset{Name: "RSA-2048", Parameter: 2048}},
+		{md("algorithmName", "RSA-OAEP-256"), Asset{Name: "RSA-OAEP-256", Parameter: 256}},
+		{md("materialType", "key", "materialAlgorithm", "RSA", "materialSize", "1024"), Asset{KeyBits: 1024}},
 		{md("algorithmFamily", "RSA", "keyLength", "4096"), Asset{KeyBits: 4096}},
 		{md("algorithmFamily", "DH", "algorithmName", "ffdhe3072"), Asset{Name: "ffdhe3072", DHGroup: DHGroup{Name: "ffdhe3072"}}},
 		{md("algorithmFamily", "ML-KEM", "algorithmName", "X25519MLKEM768", "classicalAlgorithm", "X25519"), Asset{Name: "X25519MLKEM768", Curve: Curve{Name: "other/Curve25519"}, Classical: Family{Name: "ECDH"}}},

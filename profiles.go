@@ -99,7 +99,9 @@ type Asset struct {
 	// Parameter is the number that selects a parameter set, such as 768 in
 	// ML-KEM-768 or 2048 in RSA-2048.
 	Parameter int
-	// KeyBits is the key or modulus size; a known DHGroup also gives it.
+	// KeyBits is the key or modulus size from keyLength or materialSize; a
+	// known DHGroup also gives it. A number in the name never does: the 256
+	// in RSA-OAEP-256 is the hash.
 	KeyBits int
 	// Classical is the classical half of a hybrid, when the producer names it.
 	Classical Family
@@ -112,7 +114,7 @@ func (a *Asset) keyBits() int {
 	return a.DHGroup.Bits
 }
 
-// modulusFamilies are the families whose trailing number is the key size.
+// modulusFamilies are the finite-field families, which name no curve.
 var modulusFamilies = map[string]bool{"RSA": true, "DSA": true, "DH": true, "ElGamal": true}
 
 // AssetFromMetadata builds an Asset from producer metadata, with the family
@@ -130,8 +132,8 @@ func AssetFromMetadata(metadata map[string]string) (Asset, bool) {
 	a.DHGroup = firstResolved(metadata, familySources, ResolveDHGroup)
 	a.Parameter = parameterOf(metadata, f)
 	a.KeyBits = positive(metadata["keyLength"])
-	if a.KeyBits == 0 && modulusFamilies[f.Name] {
-		a.KeyBits = a.Parameter
+	if a.KeyBits == 0 {
+		a.KeyBits = positive(metadata["materialSize"])
 	}
 	if classical, _, found := Resolve(metadata["classicalAlgorithm"]); found && f.PQCStatus == Hybrid {
 		a.Classical = classical

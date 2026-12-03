@@ -171,8 +171,8 @@ symmetric key sizes and hash sizes are not judged yet.
 - **DH group:** the algorithm names, through `ResolveDHGroup`.
 - **Parameter:** the trailing number of a name of the same family (`ML-KEM-768`), then
   `algorithmParameterSetIdentifier` for a post-quantum family only.
-- **Key size:** `keyLength`, then the parameter of RSA, DSA, DH and ElGamal (`RSA-2048`), then the DH
-  group's modulus.
+- **Key size:** `keyLength`, then `materialSize`, then the DH group's modulus. Never a number in
+  the name: the 256 in `RSA-OAEP-256` is the hash.
 
 ### Changing a list
 
