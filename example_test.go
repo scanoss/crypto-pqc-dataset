@@ -100,3 +100,25 @@ func ExampleAssess() {
 	// nist-sp800-131a-r3 approved
 	// nsa-pp-26-4956 unverified [curve]
 }
+
+func ExampleClassifyClassical() {
+	for _, metadata := range []map[string]string{
+		{"algorithmFamily": "MD5"},
+		{"algorithmName": "HmacSHA1"},
+		{"algorithmFamily": "RSA", "keyLength": "1024"},
+		{"algorithmFamily": "RSA"},
+		{"algorithmName": "AES-256-GCM"},
+	} {
+		a, _ := pqcdataset.ClassifyClassical(metadata)
+		fmt.Println(a.Status, a.Family, a.Missing, len(a.Citations) > 0)
+	}
+	md5, _ := pqcdataset.ClassifyClassical(map[string]string{"algorithmFamily": "MD5"})
+	fmt.Println(md5.Citations[0].Document, md5.Citations[0].Section)
+	// Output:
+	// broken MD5 [] true
+	// deprecated SHA-1 [] true
+	// deprecated RSA [] true
+	// unassessed RSA [key_bits] false
+	// acceptable AES [] false
+	// RFC 6151, Updated Security Considerations for the MD5 Message-Digest and the HMAC-MD5 Algorithms Sec. 2 and Sec. 2.1
+}

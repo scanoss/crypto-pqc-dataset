@@ -22,6 +22,9 @@ For each algorithm family it records:
 | `not_applicable` | Symmetric ciphers, hashes, MACs and KDFs: Grover's algorithm weakens them but breaks nothing outright. | AES, SHA-2, HMAC |
 | `unassessed` | Returned for an algorithm the dataset does not recognize. Never stored in the data. | |
 
+A second, independent axis says whether an algorithm is already weak without a quantum computer:
+MD5 is `not_applicable` to PQC and classically `broken`. See [Classical security](#classical-security).
+
 It also names elliptic curves and finite-field Diffie-Hellman groups, and carries classification
 profiles: one per published list of approved and weak cryptography (NSA, NIST), so a finding gets a
 verdict from each list as well as its PQC status. See [Classification profiles](#classification-profiles).
@@ -78,6 +81,7 @@ fmt.Println(pqcdataset.Version())
 | `AssetFromMetadata(metadata)` | Builds the `Asset` that `Assess` judges: family, curve, group, parameter set, key size. |
 | `Assess(asset)` | One `Verdict` per profile that covers the asset's family. |
 | `Profiles()` | Every classification profile, with its issuer, title, citation and effective date. |
+| `ClassifyClassical(metadata)` | The finding's classical security: status, deciding family, reason, citations, missing facts and dataset version. |
 
 The package reference is on [pkg.go.dev](https://pkg.go.dev/github.com/scanoss/crypto-pqc-dataset).
 
@@ -255,6 +259,100 @@ a condition needs a fact the asset lacks, the verdict is `unverified`, so an app
 catch-all can never fire on missing data. Loading fails on an unknown key, an unknown family, curve
 or group, a misplaced date, and a rule an earlier unconditional rule always decides first.
 
+## Classical security
+
+```go
+a, ok := pqcdataset.ClassifyClassical(map[string]string{
+	"algorithmFamily": "RSA", "algorithmName": "SHA1withRSA", "keyLength": "2048",
+})
+fmt.Println(ok, a.Status, a.Family, a.Missing) // true broken SHA-1 []
+for _, c := range a.Citations {
+	fmt.Println(c.Document, c.Section, c.URL)
+}
+```
+
+`ClassifyClassical` reads the metadata `Classify` reads and returns a `ClassicalAssessment`:
+
+| Field | Meaning |
+|---|---|
+| `Status` | `broken`, `deprecated`, `acceptable` or `unassessed`, below. |
+| `Family` | The family that decided the status. |
+| `Reason` | Why, in English. |
+| `Citations` | `Document`, `Section` (empty when the whole document is cited) and an https `URL`; never empty on `broken` and `deprecated`. |
+| `Missing` | Facts an algorithm in the finding needed and lacked: `key_bits`, `curve`, or `identity` for a word that spells no known algorithm. |
+| `DatasetVersion` | The `Version()` that produced it. |
+
+| Status | Meaning |
+|---|---|
+| `broken` | A published practical attack breaks the property the algorithm is used for. It must not be used. |
+| `deprecated` | A cited authority disallows it or restricts it to legacy use, or a published attack limits it to legacy, low-volume use (64-bit block ciphers). |
+| `acceptable` | No rule rules it out at the size the finding states. |
+| `unassessed` | The dataset does not know the algorithm, has no classical rule for its family yet, or needs a fact the finding does not carry. Never stored in the data. |
+
+`ok` is false exactly when `Classify`'s is; the assessment is then `unassessed`, still with the dataset
+version. A minor version may add statuses, so handle a value you do not know.
+
+How a finding is read:
+
+- **Every algorithm counts.** Each algorithm the own names spell (`algorithmFamily`,
+  `materialAlgorithm`, `algorithmName`; a certificate's `certificateAlgorithm` and
+  `signatureAlgorithm` only when those spell none) is judged, and the most severe decides:
+  `MD5withRSA` is broken whatever the RSA key size. The ranking is `broken`, `deprecated`,
+  `unassessed`, `acceptable`: a cited deprecation is a fact about the finding, an algorithm that
+  could not be judged only may be worse, and `Missing` then says the status is a lower bound.
+- **Facts are never guessed.** RSA and DH are judged by the key size from `keyLength` or
+  `materialSize`, or a named DH group (`ffdhe2048`, `DH14`); elliptic-curve families by the curve from
+  `ellipticCurve`, `materialCurve`, `curve` or the name. These are the facts `AssetFromMetadata`
+  agrees on, so a number in the name is never a key size (`RSA-2048` alone is `unassessed`, missing
+  `key_bits`) and two fields that disagree state nothing.
+- **SHA-1 and MD5 by use.** A hash beside HMAC, HKDF, PBKDF2, PBES2, PBMAC1 or a hash DRBG in the
+  same name (`HMAC-SHA1`, `HmacSHA1`, `PBKDF2WithHmacSHA1`), or with an `algorithmPrimitive` of
+  `mac`, `kdf` or `drbg`, is a keyed use and `deprecated`. Anything else, a bare `SHA-1` included,
+  cannot be told apart from a signature or a collision-resistant use, so it reads as one: `broken`.
+- **Modes only when stated.** ECB is read from `algorithmMode` or a word of the name
+  (`AES/ECB/PKCS5Padding`). A finding that states no mode is judged on its cipher alone.
+- **Unknown words.** A word that spells no algorithm, mode or parameter keeps the finding from being
+  `acceptable` (`unassessed`, missing `identity`), but never hides a broken or deprecated part.
+
+| Family | Status | Sources |
+|---|---|---|
+| MD2 | `broken` | RFC 6149 Sec. 6, 7 |
+| MD4 | `broken` | RFC 6150 Sec. 6.1, 6.2, 7 |
+| MD5 | `broken`; keyed (HMAC-MD5) `deprecated` | RFC 6151 Sec. 2, 2.1, 2.3; RFC 9155 Sec. 2 |
+| SHA-1 | `broken`; keyed (HMAC-SHA1, KDFs) `deprecated` | Leurent and Peyrin, *SHA-1 is a Shambles*; SP 800-131A Rev. 2 Table 8; RFC 9155 Sec. 2; NIST SHA-1 retirement (2022); SP 800-131A Rev. 3 ipd Tables 12 and 14 |
+| DES | `broken` | FIPS 46-3 withdrawn 2005; RFC 6649 Sec. 4 |
+| RC4 | `broken` | RFC 7465 Sec. 1, 2; RFC 8429 Sec. 5 |
+| RC2 | `broken` | RFC 8551 Sec. 2.7.2, 6 |
+| 3DES (TDEA) | `deprecated` | SP 800-131A Rev. 2 Table 1; SP 800-67 Rev. 2 withdrawn January 1, 2024; Sweet32; RFC 8429 Sec. 6.2 |
+| Blowfish, IDEA, CAST5, GOST 28147-89 | `deprecated` (64-bit block) | Sweet32 |
+| Skipjack | `deprecated` | SP 800-131A Rev. 2 Table 1 |
+| AES, ARIA, Camellia, SEED, SM4, Serpent, Twofish in ECB mode | `deprecated` | SP 800-131A Rev. 3 ipd Sec. 2.2, Table 2 |
+| PBKDF1, PBES1 | `deprecated` | RFC 8018 Sec. 5.1, 6.1 |
+| Dual_EC_DRBG | `deprecated` | SP 800-131A Rev. 2 Table 3 |
+| RSA below 2048 bits | `deprecated` | SP 800-131A Rev. 2 Tables 2 and 5 |
+| DH below 2048 bits | `deprecated` | SP 800-131A Rev. 2 Table 4 |
+| DSA, any size | `deprecated` | FIPS 186-5 Sec. 4; SP 800-131A Rev. 2 Table 2 |
+| ECDSA, ECDH, EC, MQV, ECIES, Brainpool, Schnorr, GOST R 34.10 below 224 bits | `deprecated` | SP 800-131A Rev. 2 Tables 2 and 4 |
+
+Acceptable: RSA and DH from 2048 bits, the elliptic-curve families above from 224 bits, EdDSA,
+secp256k1 and SM2, SHA-2, SHA-3, BLAKE2, BLAKE3, SM3, Streebog, Ascon, the block ciphers above in any
+other mode, ChaCha20, Salsa20, HMAC, KMAC, CMAC, GMAC, Poly1305, HKDF, PBKDF2, PBES2, PBMAC1,
+SP800-108, Argon2, bcrypt, scrypt, yescrypt, the NIST DRBGs, the post-quantum families and the
+hybrids. Every other family is `unassessed` until a cited rule covers it; `classical_test.go`
+lists them, so a new family needs a rule or a line there.
+
+### Changing the classical rules
+
+Edit [`classical.yaml`](classical.yaml) and add rows to the tables in `classical_test.go`; no Go code
+changes. `sources` names each cited document (`document`, https `url`); `keyed_families` lists the
+families that make a hash beside them a keyed use; each rule names `families` (family names, not
+aliases), may add `min_key_bits`, `min_curve_bits`, `modes` or `keyed: true`, and gives a `status`,
+a `reason` and, unless it is `acceptable`, `citations` (`source`, optional `section`). The first rule
+of a family whose conditions hold decides; one that needs a missing key size or curve makes the
+family `unassessed`. Loading fails on an unknown key, family, mode or source, a stored `unassessed`,
+a broken or deprecated rule without a citation, a source no rule cites, and a rule an earlier
+unconditional rule always decides first.
+
 ## Data
 
 The data lives in [`dataset.yaml`](dataset.yaml) and is embedded at build time.
@@ -281,6 +379,9 @@ A spelling may belong to one family only; loading fails otherwise. Tests require
 `algorithmFamily` value except HPKE to resolve, so any other family a CycloneDX producer can emit is
 classified. That vocabulary, in `testdata/cyclonedx-1.7-algorithm-families.txt`, is the
 `algorithmFamily` enumeration of the CycloneDX 1.7 specification.
+
+The classical status reads [`classical.yaml`](classical.yaml), described in
+[Changing the classical rules](#changing-the-classical-rules).
 
 The migration path reads [`migration.yaml`](migration.yaml): the path for a known primitive and
 operation, cited key and signature sizes, and the rule set's libraries that implement JOSE/JWT,
