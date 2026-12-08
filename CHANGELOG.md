@@ -8,6 +8,20 @@ The dataset version is the module tag (`vX.Y.Z`) and is exposed by `Version()`.
 
 ## [Unreleased]
 
+### Added
+
+- Classical security, a second axis beside `pqc_status`: `ClassifyClassical(metadata)` returns a
+  `ClassicalAssessment` with a `Status` (`broken`, `deprecated`, `acceptable` or `unassessed`), the
+  deciding `Family`, a `Reason`, `Citations` (document, section, URL; never empty on broken and
+  deprecated), the `Missing` facts and the `DatasetVersion`. It reads the metadata `Classify` reads,
+  judges every algorithm a name spells and reports the most severe, so `MD5withRSA` is broken
+  whatever the RSA size. MD2, MD4, MD5, SHA-1, DES, RC4 and RC2 are broken; HMAC-MD5 and keyed
+  SHA-1, TDEA, Blowfish, IDEA, CAST5, GOST 28147-89, Skipjack, ECB mode, PBKDF1, PBES1, Dual_EC_DRBG,
+  DSA, RSA and DH below 2048 bits and curves below 224 bits are deprecated. A key size or curve the
+  finding does not carry is never guessed: the finding is `unassessed`, missing `key_bits` or
+  `curve`. The rules live in `classical.yaml`, each broken or deprecated one cited. `Classify`,
+  `pqc_status` and the profiles are unchanged.
+
 ## [1.5.0] - 2026-12-04
 
 ### Added

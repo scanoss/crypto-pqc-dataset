@@ -1,0 +1,230 @@
+# Copyright (c) 2026 SCANOSS
+# SPDX-License-Identifier: MIT
+#
+# Classical security of algorithm families: the second axis beside
+# pqc_status. A rule names families (family names, not aliases), may add
+# conditions, and gives a status: broken, deprecated or acceptable. The rules
+# for a family run in order and the first one whose conditions hold decides;
+# a condition that needs a fact the finding lacks (a key size, a curve) makes
+# the family unassessed, so a later rule never decides on missing data.
+# Unassessed is never stored: a family no rule names is unassessed. Every
+# broken or deprecated rule cites at least one source. The format is
+# described in README.md.
+#
+# Conditions:
+#   min_key_bits    holds when the modulus is at least this many bits (needs key_bits)
+#   min_curve_bits  holds when the curve has at least this many bits (needs curve)
+#   modes           holds when the finding states one of these cipher modes; a
+#                   mode the finding does not state is never assumed
+#   keyed           holds when the hash is used in a keyed or derivation
+#                   construction (see keyed_families), which does not rely on
+#                   its collision resistance
+sources:
+  nist-sp800-131a-r2:
+    document: "NIST SP 800-131A Rev. 2, Transitioning the Use of Cryptographic Algorithms and Key Lengths (March 2019)"
+    url: "https://doi.org/10.6028/NIST.SP.800-131Ar2"
+  nist-sp800-131a-r3-ipd:
+    document: "NIST SP 800-131A Rev. 3 initial public draft (October 2024)"
+    url: "https://doi.org/10.6028/NIST.SP.800-131Ar3.ipd"
+  nist-sp800-67-r2:
+    document: "NIST SP 800-67 Rev. 2, Recommendation for the Triple Data Encryption Algorithm (TDEA) Block Cipher, withdrawn on January 1, 2024"
+    url: "https://csrc.nist.gov/pubs/sp/800/67/r2/final"
+  nist-fips186-5:
+    document: "NIST FIPS 186-5, Digital Signature Standard (February 2023)"
+    url: "https://doi.org/10.6028/NIST.FIPS.186-5"
+  nist-fips46-3:
+    document: "NIST FIPS 46-3, Data Encryption Standard (DES), withdrawn on May 19, 2005"
+    url: "https://csrc.nist.gov/pubs/fips/46-3/final"
+  nist-sha1-retirement:
+    document: "NIST, NIST Retires SHA-1 Cryptographic Algorithm (December 15, 2022)"
+    url: "https://www.nist.gov/news-events/news/2022/12/nist-retires-sha-1-cryptographic-algorithm"
+  sha1-shambles:
+    document: "Leurent and Peyrin, SHA-1 is a Shambles: First Chosen-Prefix Collision on SHA-1 (IACR ePrint 2020/014)"
+    url: "https://eprint.iacr.org/2020/014"
+  sweet32:
+    document: "Bhargavan and Leurent, On the Practical (In-)Security of 64-bit Block Ciphers (ACM CCS 2016, Sweet32)"
+    url: "https://sweet32.info/"
+  rfc6149:
+    document: "RFC 6149, MD2 to Historic Status"
+    url: "https://www.rfc-editor.org/rfc/rfc6149"
+  rfc6150:
+    document: "RFC 6150, MD4 to Historic Status"
+    url: "https://www.rfc-editor.org/rfc/rfc6150"
+  rfc6151:
+    document: "RFC 6151, Updated Security Considerations for the MD5 Message-Digest and the HMAC-MD5 Algorithms"
+    url: "https://www.rfc-editor.org/rfc/rfc6151"
+  rfc6649:
+    document: "RFC 6649, Deprecate DES, RC4-HMAC-EXP, and Other Weak Cryptographic Algorithms in Kerberos"
+    url: "https://www.rfc-editor.org/rfc/rfc6649"
+  rfc7465:
+    document: "RFC 7465, Prohibiting RC4 Cipher Suites"
+    url: "https://www.rfc-editor.org/rfc/rfc7465"
+  rfc8018:
+    document: "RFC 8018, PKCS #5: Password-Based Cryptography Specification Version 2.1"
+    url: "https://www.rfc-editor.org/rfc/rfc8018"
+  rfc8429:
+    document: "RFC 8429, Deprecate Triple-DES (3DES) and RC4 in Kerberos"
+    url: "https://www.rfc-editor.org/rfc/rfc8429"
+  rfc8551:
+    document: "RFC 8551, Secure/Multipurpose Internet Mail Extensions (S/MIME) Version 4.0 Message Specification"
+    url: "https://www.rfc-editor.org/rfc/rfc8551"
+  rfc9155:
+    document: "RFC 9155, Deprecating MD5 and SHA-1 Signature Hashes in TLS 1.2 and DTLS 1.2"
+    url: "https://www.rfc-editor.org/rfc/rfc9155"
+
+# A hash named beside one of these families, as in "HMAC-SHA1" or
+# "PBKDF2WithHmacSHA1", is used keyed or to derive keys: SP 800-131A Rev. 2
+# Table 8 accepts SHA-1 there because it does not need collision resistance.
+# An algorithmPrimitive of mac, kdf or drbg says the same.
+keyed_families: [HMAC, HKDF, PBKDF2, PBES2, PBMAC1, HMAC_DRBG, Hash_DRBG]
+
+rules:
+  # Hashes.
+  - families: [MD2]
+    status: broken
+    reason: "MD2 is not one-way and must not be used for digital signatures; moved to Historic"
+    citations:
+      - {source: rfc6149, section: "Sec. 6 and Sec. 7"}
+  - families: [MD4]
+    status: broken
+    reason: "MD4 collisions are practical (pen and paper) and its pre-image attacks are practical; moved to Historic"
+    citations:
+      - {source: rfc6150, section: "Sec. 6.1, Sec. 6.2 and Sec. 7"}
+  - families: [MD5]
+    keyed: true
+    status: deprecated
+    reason: "HMAC-MD5 has no practical attack, but new protocol designs should not use it"
+    citations:
+      - {source: rfc6151, section: "Sec. 2 and Sec. 2.3"}
+  - families: [MD5]
+    status: broken
+    reason: "MD5 collisions take seconds and were applied to X.509 certificates; it is no longer acceptable where collision resistance is required"
+    citations:
+      - {source: rfc6151, section: "Sec. 2 and Sec. 2.1"}
+      - {source: rfc9155, section: "Sec. 2"}
+  - families: [SHA-1]
+    keyed: true
+    status: deprecated
+    reason: "SHA-1 in HMAC or key derivation does not need collision resistance, but NIST retires SHA-1 for every use by December 31, 2030"
+    citations:
+      - {source: nist-sha1-retirement}
+      - {source: nist-sp800-131a-r3-ipd, section: "Table 12 and Table 14: SHA-1 deprecated through 2030, disallowed after 2030"}
+      - {source: nist-sp800-131a-r2, section: "Table 8: SHA-1 acceptable for non-digital-signature applications"}
+  - families: [SHA-1]
+    status: broken
+    reason: "SHA-1 chosen-prefix collisions are practical; it is disallowed for digital signature generation. A bare hash is read as a collision-resistant use, the conservative reading"
+    citations:
+      - {source: sha1-shambles}
+      - {source: nist-sp800-131a-r2, section: "Table 8: SHA-1 disallowed for digital signature generation"}
+      - {source: rfc9155, section: "Sec. 2"}
+  - families: [SHA-2, SHA-3, BLAKE2, BLAKE3, SM3, Streebog, Ascon]
+    status: acceptable
+    reason: "no practical attack on the hash; SHA-2 and SHA-3 are acceptable for all hash function applications (SP 800-131A Rev. 2, Table 8)"
+
+  # Block and stream ciphers.
+  - families: [DES]
+    status: broken
+    reason: "a 56-bit DES key is found by brute force in under a day on commodity hardware; NIST withdrew DES in 2005"
+    citations:
+      - {source: nist-fips46-3}
+      - {source: rfc6649, section: "Sec. 4"}
+  - families: [3DES]
+    status: deprecated
+    reason: "TDEA encryption is disallowed after 2023 (two-key TDEA earlier) and its standard was withdrawn on January 1, 2024; decryption is legacy use only. Its 64-bit block falls to birthday attacks (Sweet32)"
+    citations:
+      - {source: nist-sp800-131a-r2, section: "Sec. 2, Table 1"}
+      - {source: nist-sp800-67-r2}
+      - {source: sweet32}
+      - {source: rfc8429, section: "Sec. 6.2"}
+  - families: [RC4]
+    status: broken
+    reason: "RC4 keystream biases make it unusable; TLS must not negotiate it"
+    citations:
+      - {source: rfc7465, section: "Sec. 1 and Sec. 2"}
+      - {source: rfc8429, section: "Sec. 5"}
+  - families: [RC2]
+    status: broken
+    reason: "RC2 offers little actual security over sending plaintext and is never recommended"
+    citations:
+      - {source: rfc8551, section: "Sec. 2.7.2 and Sec. 6"}
+  - families: [Blowfish, IDEA, CAST5, GOST]
+    status: deprecated
+    reason: "a 64-bit block cipher: about 2^32 blocks under one key give a block collision that reveals plaintext (Sweet32, shown against Blowfish in OpenVPN)"
+    citations:
+      - {source: sweet32}
+  - families: [Skipjack]
+    status: deprecated
+    reason: "Skipjack encryption is disallowed; decryption is legacy use only"
+    citations:
+      - {source: nist-sp800-131a-r2, section: "Sec. 2, Table 1"}
+  - families: [AES, ARIA, Camellia, SEED, SM4, Serpent, Twofish]
+    modes: [ECB]
+    status: deprecated
+    reason: "ECB mode encrypts equal blocks to equal ciphertext; NIST proposes to disallow it for data encryption, decryption legacy use only"
+    citations:
+      - {source: nist-sp800-131a-r3-ipd, section: "Sec. 2.2, Table 2"}
+  - families: [AES, ARIA, Camellia, SEED, SM4, Serpent, Twofish, ChaCha20, Salsa20]
+    status: acceptable
+    reason: "no practical attack on the cipher; AES-128, AES-192 and AES-256 are acceptable (SP 800-131A Rev. 2, Table 1)"
+
+  # MACs, KDFs, password hashing and random bit generation.
+  - families: [PBKDF1]
+    status: deprecated
+    reason: "PBKDF1 is recommended only for compatibility with existing applications"
+    citations:
+      - {source: rfc8018, section: "Sec. 5.1"}
+  - families: [PBES1]
+    status: deprecated
+    reason: "PBES1 (DES or RC2 with MD2, MD5 or SHA-1) is recommended only for compatibility with existing applications"
+    citations:
+      - {source: rfc8018, section: "Sec. 6.1"}
+  - families: [Dual_EC_DRBG]
+    status: deprecated
+    reason: "Dual_EC_DRBG is disallowed"
+    citations:
+      - {source: nist-sp800-131a-r2, section: "Sec. 4, Table 3"}
+  - families: [HMAC, KMAC, CMAC, GMAC, Poly1305, HKDF, PBKDF2, PBES2, PBMAC1, SP800-108, Argon2, bcrypt, scrypt, yescrypt, CTR_DRBG, Hash_DRBG, HMAC_DRBG]
+    status: acceptable
+    reason: "no practical attack on the construction; its hash or cipher is judged on its own"
+
+  # Public-key algorithms.
+  - families: [RSA, DH]
+    min_key_bits: 2048
+    status: acceptable
+    reason: "a modulus of 2048 bits or more (112 bits of security or more)"
+  - families: [RSA]
+    status: deprecated
+    reason: "RSA with a modulus below 2048 bits is disallowed for signatures and for key agreement and key transport"
+    citations:
+      - {source: nist-sp800-131a-r2, section: "Sec. 3, Table 2 and Sec. 6, Table 5: len(n) < 2048 disallowed"}
+  - families: [DH]
+    status: deprecated
+    reason: "finite-field Diffie-Hellman with a modulus below 2048 bits is disallowed"
+    citations:
+      - {source: nist-sp800-131a-r2, section: "Sec. 5, Table 4: len(p) < 2048 disallowed"}
+  - families: [DSA]
+    status: deprecated
+    reason: "DSA is no longer approved for signature generation at any size, only to verify signatures made before FIPS 186-5; below 2048 bits it was already disallowed"
+    citations:
+      - {source: nist-fips186-5, section: "Sec. 4"}
+      - {source: nist-sp800-131a-r2, section: "Sec. 3, Table 2"}
+  - families: [ECDSA, ECDH, EC, MQV, ECIES, Brainpool, Schnorr, GOST R 34.10]
+    min_curve_bits: 224
+    status: acceptable
+    reason: "an elliptic curve of 224 bits or more (112 bits of security or more)"
+  - families: [ECDSA, ECDH, EC, MQV, ECIES, Brainpool, Schnorr, GOST R 34.10]
+    status: deprecated
+    reason: "an elliptic curve below 224 bits (len(n) < 224) is disallowed for signatures and key agreement"
+    citations:
+      - {source: nist-sp800-131a-r2, section: "Sec. 3, Table 2 and Sec. 5, Table 4: len(n) < 224 disallowed"}
+  - families: [EdDSA, secp256k1, SM2]
+    status: acceptable
+    reason: "defined only on curves of 255 bits or more"
+
+  # Post-quantum algorithms and hybrids.
+  - families: [ML-KEM, ML-DSA, SLH-DSA, FN-DSA, LMS, XMSS, FrodoKEM, HQC, BIKE, NTRU, McEliece]
+    status: acceptable
+    reason: "no practical classical attack on the scheme"
+  - families: [Hybrid, X25519MLKEM768, SecP256r1MLKEM768, SecP384r1MLKEM1024, X-Wing, Composite-ML-KEM, Composite-ML-DSA]
+    status: acceptable
+    reason: "a hybrid is classically secure while either half is; the halves a name spells are judged on their own"
