@@ -8,6 +8,8 @@ The dataset version is the module tag (`vX.Y.Z`) and is exposed by `Version()`.
 
 ## [Unreleased]
 
+## [1.6.0] - 2026-12-08
+
 ### Added
 
 - Classical security, a second axis beside `pqc_status`: `ClassifyClassical(metadata)` returns a
@@ -173,7 +175,8 @@ The dataset version is the module tag (`vX.Y.Z`) and is exposed by `Version()`.
   families.
 - `Classify` also reads a certificate's `certificateAlgorithm` and `signatureAlgorithm`.
 
-[Unreleased]: https://github.com/scanoss/crypto-pqc-dataset/compare/v1.5.0...HEAD
+[Unreleased]: https://github.com/scanoss/crypto-pqc-dataset/compare/v1.6.0...HEAD
+[1.6.0]: https://github.com/scanoss/crypto-pqc-dataset/compare/v1.5.0...v1.6.0
 [1.5.0]: https://github.com/scanoss/crypto-pqc-dataset/compare/v1.4.0...v1.5.0
 [1.4.0]: https://github.com/scanoss/crypto-pqc-dataset/compare/v1.3.0...v1.4.0
 [1.3.0]: https://github.com/scanoss/crypto-pqc-dataset/compare/v1.2.2...v1.3.0
