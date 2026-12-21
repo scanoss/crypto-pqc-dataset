@@ -383,6 +383,9 @@ var familySources = []string{
 // and so classify findings an earlier version left unassessed; the order of
 // the keys read today does not change.
 func Classify(metadata map[string]string) (Family, bool) {
+	if negated(metadata) {
+		return Family{}, false
+	}
 	f, ok := classifyIdentity(metadata)
 	if ok && f.PQCStatus == Safe {
 		if h, paired := pairedHybrid(metadata, f); paired {

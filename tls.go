@@ -29,6 +29,7 @@ type suiteVocabulary struct {
 	ProtocolTypes      []string    `yaml:"protocol_types"`
 	DefaultKeyExchange string      `yaml:"default_key_exchange"`
 	OpenSSLCiphers     []string    `yaml:"openssl_ciphers"`
+	KeyedCiphers       []string    `yaml:"keyed_ciphers"`
 	OpenSSLMACs        []string    `yaml:"openssl_macs"`
 	KeyExchangeWords   []string    `yaml:"key_exchange_words"`
 	MACs               []string    `yaml:"macs"`
@@ -53,7 +54,7 @@ type tlsProtocol struct {
 // tlsData is tls.yaml, validated and indexed on normalized spellings.
 type tlsData struct {
 	prefixes, endings, protocolTypes, keyExchangeWords, ignored, markers map[string]bool
-	opensslCiphers, opensslMACs, macs                                    map[string]bool
+	opensslCiphers, opensslMACs, macs, keyedCiphers                      map[string]bool
 	opensslModes, notComponents                                          map[string]bool
 	defaultKeyExchange                                                   Family
 	words                                                                map[string]suiteWord
@@ -109,7 +110,7 @@ func parseTLS(b []byte, d *dataset) (*tlsData, error) {
 		return m
 	}
 	t := &tlsData{
-		prefixes: set(v.Prefixes), endings: set(v.Endings), keyExchangeWords: set(v.KeyExchangeWords), opensslCiphers: upper(v.OpenSSLCiphers), opensslMACs: upper(v.OpenSSLMACs), macs: map[string]bool{}, ignored: set(v.Ignored),
+		prefixes: set(v.Prefixes), endings: set(v.Endings), keyExchangeWords: set(v.KeyExchangeWords), opensslCiphers: upper(v.OpenSSLCiphers), keyedCiphers: upper(v.KeyedCiphers), opensslMACs: upper(v.OpenSSLMACs), macs: map[string]bool{}, ignored: set(v.Ignored),
 		protocolTypes: set(v.ProtocolTypes), opensslModes: set(v.OpenSSLModes), notComponents: map[string]bool{}, markers: map[string]bool{}, words: map[string]suiteWord{}, protocols: map[string]string{},
 	}
 	if len(t.prefixes) == 0 || len(t.endings) == 0 || len(t.protocolTypes) == 0 {
@@ -223,6 +224,9 @@ func (t *tlsData) parseSuite(name string, tlsContext bool) ([]suitePart, bool) {
 			return nil, false
 		}
 		if !t.startsWithKeyExchange(words[0], parts) {
+			if slices.ContainsFunc(parts, func(p suitePart) bool { return t.isCipher(p) && t.keyedCiphers[strings.ToUpper(p.run)] }) {
+				return nil, false
+			}
 			parts = append([]suitePart{{family: t.defaultKeyExchange, run: t.defaultKeyExchange.Name}}, parts...)
 		}
 	}
@@ -331,6 +335,9 @@ func classifySuite(parts []suitePart) (Family, bool) {
 // protocolsOf lists the TLS or SSL protocol versions the finding states, in
 // algorithmName, protocolVersion, or protocolType and protocolVersion together.
 func protocolsOf(metadata map[string]string) []string {
+	if negated(metadata) {
+		return nil
+	}
 	t := mustTLS()
 	var out []string
 	spellings := []string{metadata["algorithmName"], metadata["protocolVersion"]}
@@ -343,4 +350,15 @@ func protocolsOf(metadata map[string]string) []string {
 		}
 	}
 	return out
+}
+
+// negated reports a finding whose name is switched off, as "!SSLv3" or "-RC4"
+// in a cipher or protocol list: it names what is not in use.
+func negated(metadata map[string]string) bool {
+	for _, key := range []string{"algorithmName", "protocolVersion", "protocolCipherSuites"} {
+		if v := strings.TrimSpace(metadata[key]); strings.HasPrefix(v, "!") || strings.HasPrefix(v, "-") {
+			return true
+		}
+	}
+	return false
 }

@@ -25,6 +25,9 @@ cipher_suites:
     DES-CBC3, RC4, RC4-64, RC2, CHACHA20-POLY1305, "NULL",
     # The SRP suites spell the size apart ("SRP-AES-256-CBC-SHA", "SRP-3DES-EDE-CBC-SHA").
     AES-128, AES-256, 3DES]
+  # Ciphers OpenSSL names only after a key exchange ("ECDHE-RSA-CHACHA20-POLY1305",
+  # "SRP-AES-256-CBC-SHA"): without one the name is no suite, not RSA.
+  keyed_ciphers: [CHACHA20-POLY1305, AES-128, AES-256, 3DES]
   openssl_macs: [SHA, SHA256, SHA384, MD5]
   # Key exchanges with no public key, which open an OpenSSL name ("PSK-AES128-CBC-SHA").
   key_exchange_words: [PSK]

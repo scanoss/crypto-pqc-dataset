@@ -242,3 +242,32 @@ func TestTLSRejectsBadYAML(t *testing.T) {
 		}
 	}
 }
+
+func TestSwitchedOffNamesGiveNothing(t *testing.T) {
+	for _, md := range []map[string]string{
+		{"algorithmName": "!SSLv3", "protocolType": "tls"},
+		{"algorithmName": "-TLSv1"},
+		{"protocolVersion": "-SSLv3", "protocolType": "tls"},
+		{"algorithmName": "!RC4"},
+		{"algorithmName": "!MD5"},
+		{"protocolCipherSuites": "!RC4-SHA", "protocolType": "tls"},
+	} {
+		if f, ok := Classify(md); ok {
+			t.Errorf("%v: classified as %s", md, f.Name)
+		}
+		if a, ok := ClassifyClassical(md); ok {
+			t.Errorf("%v: classical %s", md, a.Status)
+		}
+	}
+}
+
+func TestChaCha20AloneIsNoOpenSSLSuite(t *testing.T) {
+	for _, name := range []string{"CHACHA20-POLY1305", "AES-256-CBC-SHA256", "3DES-SHA256"} {
+		if parts, _, ok := suiteOf(map[string]string{"algorithmName": name, "protocolType": "tls"}); ok {
+			t.Errorf("%s: read as a suite %v", name, parts)
+		}
+	}
+	if _, _, ok := suiteOf(map[string]string{"algorithmName": "ECDHE-RSA-CHACHA20-POLY1305", "protocolType": "tls"}); !ok {
+		t.Error("ECDHE-RSA-CHACHA20-POLY1305: not read")
+	}
+}
