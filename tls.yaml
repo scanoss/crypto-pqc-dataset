@@ -1,0 +1,74 @@
+# Copyright (c) 2026 SCANOSS
+# SPDX-License-Identifier: MIT
+#
+# TLS cipher suite vocabulary and protocol versions. A cipher suite name is
+# read as its components (key exchange, authentication, cipher, MAC or hash);
+# each component resolves to a family in dataset.yaml or to a marker below.
+# The classical status of markers and protocol versions is in classical.yaml.
+# The format is described in README.md.
+cipher_suites:
+  # The first word of an IANA name ("TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256").
+  prefixes: [TLS, SSL]
+  # A suite name ends with its MAC or hash, or with its AEAD construction.
+  # Other cipher-string words (HIGH, DEFAULT, !aNULL) never end this way.
+  endings: [SHA, SHA256, SHA384, MD5, POLY1305, CCM, CCM8]
+  # The OpenSSL hyphen form is read only when the finding is a TLS protocol:
+  # its protocolType is one of these, or it carries protocolCipherSuites.
+  protocol_types: [tls, ssl, dtls]
+  # OpenSSL names that hold no key-exchange word: RSA key transport with RSA
+  # authentication. Every other OpenSSL name opens with its key exchange.
+  default_key_exchange: RSA
+  default_key_exchange_names: [
+    NULL-MD5, NULL-SHA, NULL-SHA256, EXP-RC4-MD5, EXP-RC2-CBC-MD5, EXP-DES-CBC-SHA,
+    EXP1024-DES-CBC-SHA, EXP1024-RC4-SHA, RC4-MD5, RC4-SHA, IDEA-CBC-SHA, DES-CBC-SHA,
+    DES-CBC3-SHA, SEED-SHA, AES128-SHA, AES256-SHA, AES128-SHA256, AES256-SHA256,
+    AES128-GCM-SHA256, AES256-GCM-SHA384, AES128-CCM, AES256-CCM, AES128-CCM8, AES256-CCM8,
+    CAMELLIA128-SHA, CAMELLIA256-SHA, CAMELLIA128-SHA256, CAMELLIA256-SHA256,
+    ARIA128-GCM-SHA256, ARIA256-GCM-SHA384]
+  # Key exchanges with no public key, which open an OpenSSL name ("PSK-AES128-CBC-SHA").
+  key_exchange_words: [PSK]
+  # The hashes a suite names as its MAC or PRF hash; a suite also names a cipher.
+  macs: [MD5, SHA-1, SHA-2]
+  # Words that name nothing on their own: "WITH" splits key exchange from
+  # cipher, "EDE" belongs to 3DES_EDE.
+  ignored: [WITH, EDE, CCM8]
+  # The only words an OpenSSL name holds besides its components: it glues a
+  # key size to its cipher ("AES128") and names no padding.
+  openssl_modes: [GCM, CCM, CCM8, CBC]
+  # A suite names its MAC by the hash alone, so a name that spells one of
+  # these is no suite.
+  not_components: [HMAC]
+  # Properties a suite can have that are no algorithm family.
+  markers: [null-cipher, export, anonymous]
+  # Suite spellings that are no family spelling, longest run first.
+  words:
+    - {spelling: DSS, families: [DSA]}
+    - {spelling: EDH, families: [DH]}
+    - {spelling: ADH, families: [DH], markers: [anonymous]}
+    - {spelling: AECDH, families: [ECDH], markers: [anonymous]}
+    - {spelling: anon, markers: [anonymous]}
+    - {spelling: DES-CBC3, families: [3DES]}
+    - {spelling: DES40, families: [DES], markers: [export]}
+    - {spelling: "NULL", markers: [null-cipher]}
+    - {spelling: EXPORT, markers: [export]}
+    - {spelling: EXPORT1024, markers: [export]}
+    - {spelling: EXP, markers: [export]}
+    - {spelling: EXP1024, markers: [export]}
+    - {spelling: PSK}
+
+# A protocol version and its spellings, compared on upper-cased letters and
+# digits; protocolType and protocolVersion together ("tls", "1.2") spell
+# "TLSv1.2".
+protocols:
+  - name: "SSL 2.0"
+    spellings: [SSLv2, SSL2, SSLv2.0, SSL2.0]
+  - name: "SSL 3.0"
+    spellings: [SSLv3, SSL3, SSLv3.0, SSL3.0]
+  - name: "TLS 1.0"
+    spellings: [TLSv1, TLSv1.0, TLS1.0, VersionTLS10]
+  - name: "TLS 1.1"
+    spellings: [TLSv1.1, TLS1.1, VersionTLS11]
+  - name: "TLS 1.2"
+    spellings: [TLSv1.2, TLS1.2, VersionTLS12]
+  - name: "TLS 1.3"
+    spellings: [TLSv1.3, TLS1.3, VersionTLS13]

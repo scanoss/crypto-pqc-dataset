@@ -145,7 +145,7 @@ func TestClassicalCompoundsAndFallbacks(t *testing.T) {
 		{md("algorithmName", "ML-DSA-65", "certificateAlgorithm", "md5WithRSAEncryption"), ClassicalAcceptable, "ML-DSA", nil},
 		// A deprecated part is a fact; an unjudged one only may be worse, and Missing says so.
 		{md("algorithmName", "3DES-RSA"), ClassicalDeprecated, "3DES", []Fact{FactKeyBits}},
-		{md("algorithmName", "TLS_RSA_WITH_RC4_128_MD5"), ClassicalBroken, "RC4", []Fact{FactIdentity, FactKeyBits}},
+		{md("algorithmName", "TLS_RSA_WITH_RC4_128_MD5"), ClassicalBroken, "RC4", []Fact{FactKeyBits}},
 		// A word that spells no algorithm keeps the finding from being acceptable.
 		{md("algorithmName", "RSA-FOO", "keyLength", "4096"), ClassicalUnassessed, "", []Fact{FactIdentity}},
 		{md("algorithmFamily", "AES", "algorithmName", "A\u200bES"), ClassicalUnassessed, "", []Fact{FactIdentity}},

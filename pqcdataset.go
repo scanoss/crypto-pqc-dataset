@@ -378,7 +378,8 @@ var familySources = []string{
 // Classify resolves a finding's family from its producer metadata, so every
 // consumer reads the same fields in the same order: each key as a spelling
 // first, then each as a compound name. A post-quantum family paired with a
-// hybrid is the hybrid (see pairedHybrid). Minor versions may read more keys,
+// hybrid is the hybrid (see pairedHybrid). A TLS cipher suite is read through
+// its components (see suiteOf) before the compound names. Minor versions may read more keys,
 // and so classify findings an earlier version left unassessed; the order of
 // the keys read today does not change.
 func Classify(metadata map[string]string) (Family, bool) {
@@ -398,6 +399,9 @@ func classifyIdentity(metadata map[string]string) (Family, bool) {
 				return f, true
 			}
 		}
+	}
+	if parts, _, ok := suiteOf(metadata); ok {
+		return classifySuite(parts)
 	}
 	for _, key := range familySources {
 		if f, ok := classifyCompound(metadata[key]); ok {

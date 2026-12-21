@@ -125,6 +125,26 @@ riskiest part, so the hash never hides the public-key algorithm:
 
 `Hybrid` is the row for a classical and a post-quantum pair that no curated row names.
 
+### TLS cipher suites
+
+A cipher suite name is read through its components, key exchange, authentication, cipher and MAC
+hash, and judged by its riskiest one, as a compound name is. The IANA form (`TLS_` prefix,
+underscores) is read in any finding; the OpenSSL form (hyphens) only in a TLS finding, one with
+`protocolType` `tls`, `ssl` or `dtls`, or with `protocolCipherSuites`, which is read after
+`algorithmName`. A name is a suite only when every word is a component, it names a cipher, and it
+ends with its MAC hash or AEAD word, so OpenSSL cipher-string keywords (`HIGH`, `DEFAULT`, `!aNULL`,
+`@SECLEVEL=2`) stay `unassessed`.
+
+| Name | Result | Why |
+|---|---|---|
+| `TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256`, `ECDHE-RSA-AES128-GCM-SHA256` | ECDH, `vulnerable` | ECDHE and RSA are quantum-vulnerable. |
+| `AES256-SHA`, `DES-CBC3-SHA` | RSA, `vulnerable` | An OpenSSL name with no key-exchange word is RSA key transport. |
+| `TLS_AES_256_GCM_SHA384`, `TLS_CHACHA20_POLY1305_SHA256` | AES, ChaCha20, `not_applicable` | A TLS 1.3 suite names no key exchange; only symmetric parts. |
+| `PSK-AES128-CBC-SHA` | AES, `not_applicable` | A pre-shared key is no public-key algorithm. |
+
+The OpenSSL names with no key-exchange word, and the words a suite spells differently from a family
+(`DSS`, `EDH`, `DES-CBC3`, `NULL`, `EXPORT`, `anon`), are listed in [`tls.yaml`](tls.yaml).
+
 A finding stays `unassessed` when its algorithm is only known at runtime (a name read from
 configuration, a key in a hardware module) or the dataset does not curate it yet. HPKE is
 `unassessed` on purpose: its status depends on the KEM it uses.
@@ -277,6 +297,7 @@ for _, c := range a.Citations {
 |---|---|
 | `Status` | `broken`, `deprecated`, `acceptable` or `unassessed`, below. |
 | `Family` | The family that decided the status. |
+| `Component` | What decided the status when it is no family: a protocol version (`TLS 1.0`) or a cipher suite property (`null-cipher`, `export`). |
 | `Reason` | Why, in English. |
 | `Citations` | `Document`, `Section` (empty when the whole document is cited) and an https `URL`; never empty on `broken` and `deprecated`. |
 | `Missing` | Facts an algorithm in the finding needed and lacked: `key_bits`, `curve`, or `identity` for a word that spells no known algorithm. |
@@ -289,8 +310,8 @@ for _, c := range a.Citations {
 | `acceptable` | No rule rules it out at the size the finding states. |
 | `unassessed` | The dataset does not know the algorithm, has no classical rule for its family yet, or needs a fact the finding does not carry. Never stored in the data. |
 
-`ok` is false exactly when `Classify`'s is; the assessment is then `unassessed`, still with the dataset
-version. A minor version may add statuses, so handle a value you do not know.
+`ok` is false exactly when `Classify`'s is and the finding states no TLS or SSL protocol version; the
+assessment is then `unassessed`, still with the dataset version. A minor version may add statuses, so handle a value you do not know.
 
 How a finding is read:
 
@@ -311,6 +332,13 @@ How a finding is read:
   cannot be told apart from a signature or a collision-resistant use, so it reads as one: `broken`.
 - **Modes only when stated.** ECB is read from `algorithmMode` or a word of the name
   (`AES/ECB/PKCS5Padding`). A finding that states no mode is judged on its cipher alone.
+- **Cipher suites by component.** A suite is judged by its worst component. Its hash is keyed, used
+  in HMAC or in the PRF or HKDF, so the `SHA` of `AES256-SHA` (HMAC-SHA1) is `deprecated`, not
+  `broken`. The curve and key sizes are negotiated, never in the name, so an ECDHE or RSA suite is
+  `unassessed`, missing `curve` or `key_bits`, unless another component is worse.
+- **Protocol versions.** A version in `algorithmName` (`TLSv1.2`, `SSLv3`), `protocolVersion`, or
+  `protocolType` and `protocolVersion` together, is judged beside the suite, and alone when the
+  finding names no algorithm.
 - **Unknown words.** A word that spells no algorithm, mode or parameter keeps the finding from being
   `acceptable` (`unassessed`, missing `identity`), but never hides a broken or deprecated part.
 
@@ -333,12 +361,16 @@ How a finding is read:
 | DH below 2048 bits | `deprecated` | SP 800-131A Rev. 2 Table 4 |
 | DSA, any size | `deprecated` | FIPS 186-5 Sec. 4; SP 800-131A Rev. 2 Table 2 |
 | ECDSA, ECDH, EC, MQV, ECIES, Brainpool, Schnorr, GOST R 34.10 below 224 bits | `deprecated` | SP 800-131A Rev. 2 Tables 2 and 4 |
+| SSL 2.0 | `broken` | RFC 6176 Sec. 2, 3; RFC 9325 Sec. 3.1.1 |
+| SSL 3.0 | `broken` | RFC 7568 Sec. 3, 4; RFC 9325 Sec. 3.1.1 |
+| TLS 1.0, TLS 1.1 | `deprecated` | RFC 8996 Sec. 4, 5; RFC 9325 Sec. 3.1.1 |
+| NULL and export cipher suites | `broken` | RFC 9325 Sec. 4.1 |
 
 Acceptable: RSA and DH from 2048 bits, the elliptic-curve families above from 224 bits, EdDSA,
 secp256k1 and SM2, SHA-2, SHA-3, BLAKE2, BLAKE3, SM3, Streebog, Ascon, the block ciphers above in any
 other mode, ChaCha20, Salsa20, HMAC, KMAC, CMAC, GMAC, Poly1305, HKDF, PBKDF2, PBES2, PBMAC1,
-SP800-108, Argon2, bcrypt, scrypt, yescrypt, the NIST DRBGs, the post-quantum families and the
-hybrids. Every other family is `unassessed` until a cited rule covers it; `classical_test.go`
+SP800-108, Argon2, bcrypt, scrypt, yescrypt, the NIST DRBGs, the post-quantum families, the
+hybrids, TLS 1.2 and TLS 1.3. Anonymous cipher suites have no rule yet. Every other family is `unassessed` until a cited rule covers it; `classical_test.go`
 lists them, so a new family needs a rule or a line there.
 
 ### Changing the classical rules
@@ -346,7 +378,7 @@ lists them, so a new family needs a rule or a line there.
 Edit [`classical.yaml`](classical.yaml) and add rows to the tables in `classical_test.go`; no Go code
 changes. `sources` names each cited document (`document`, https `url`); `keyed_families` lists the
 families that make a hash beside them a keyed use; each rule names `families` (family names, not
-aliases), may add `min_key_bits`, `min_curve_bits`, `modes` or `keyed: true`, and gives a `status`,
+aliases), or `protocols` or `markers` (the names in `tls.yaml`, with no conditions), and a family rule may add `min_key_bits`, `min_curve_bits`, `modes` or `keyed: true`, and gives a `status`,
 a `reason` and, unless it is `acceptable`, `citations` (`source`, optional `section`). The first rule
 of a family whose conditions hold decides; one that needs a missing key size or curve makes the
 family `unassessed`. Loading fails on an unknown key, family, mode or source, a stored `unassessed`,
@@ -382,6 +414,11 @@ classified. That vocabulary, in `testdata/cyclonedx-1.7-algorithm-families.txt`,
 
 The classical status reads [`classical.yaml`](classical.yaml), described in
 [Changing the classical rules](#changing-the-classical-rules).
+
+Cipher suites and protocol versions read [`tls.yaml`](tls.yaml): the suite prefixes, endings, words
+and markers, the OpenSSL names that are RSA key transport, and each protocol version's spellings.
+Loading fails on an unknown key, family or marker, a word listed twice, and a spelling of two
+versions.
 
 The migration path reads [`migration.yaml`](migration.yaml): the path for a known primitive and
 operation, cited key and signature sizes, and the rule set's libraries that implement JOSE/JWT,

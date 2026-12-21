@@ -8,6 +8,15 @@ The dataset version is the module tag (`vX.Y.Z`) and is exposed by `Version()`.
 
 ## [Unreleased]
 
+### Added
+
+- TLS cipher suite names (IANA and OpenSSL forms) are classified through their components, so a
+  suite with a quantum-vulnerable key exchange is `vulnerable`; TLS 1.3 suites are
+  `not_applicable`. OpenSSL cipher-string keywords such as `HIGH` stay `unassessed`.
+- TLS and SSL protocol versions get a classical status: SSL 2.0 and 3.0 `broken`, TLS 1.0 and 1.1
+  `deprecated`. `ClassifyClassical` now answers for a finding that states only a protocol version,
+  and reports what decided in the new `Component` field.
+
 ## [1.6.0] - 2026-12-08
 
 ### Added

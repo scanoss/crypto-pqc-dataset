@@ -66,8 +66,12 @@ type ClassicalAssessment struct {
 	Status ClassicalStatus
 	// Family is the family whose rule decided Status: the most severe
 	// algorithm the finding names, Classify's family on a tie. Empty when no
-	// family is known.
+	// family is known or Component decided.
 	Family string
+	// Component is what decided Status when it is no algorithm family: a
+	// protocol version ("TLS 1.0") or a cipher suite property ("null-cipher",
+	// "export"). Empty otherwise.
+	Component string
 	// Reason says why, in English.
 	Reason string
 	// Citations are set on ClassicalBroken and ClassicalDeprecated, and
@@ -102,12 +106,15 @@ var cipherModes = map[string]bool{
 // mode from algorithmMode or the name, and a keyed use of a hash from the
 // name ("HMAC-SHA1") or an algorithmPrimitive of mac, kdf or drbg. A fact
 // that is missing is never guessed: a family whose status depends on it is
-// unassessed. ok is false exactly when Classify's is; the assessment then
-// still carries ClassicalUnassessed and the dataset version.
+// unassessed. A TLS cipher suite is judged by its components and a TLS or
+// SSL protocol version the finding states is judged too. ok is false exactly
+// when Classify's is and the finding states no protocol version; the
+// assessment then still carries ClassicalUnassessed and the dataset version.
 func ClassifyClassical(metadata map[string]string) (ClassicalAssessment, bool) {
 	out := ClassicalAssessment{Status: ClassicalUnassessed, DatasetVersion: Version()}
 	main, ok := Classify(metadata)
-	if !ok {
+	protocols := protocolsOf(metadata)
+	if !ok && len(protocols) == 0 {
 		return out, false
 	}
 	asset, _ := AssetFromMetadata(metadata)
@@ -119,7 +126,13 @@ func ClassifyClassical(metadata map[string]string) (ClassicalAssessment, bool) {
 	cl := mustClassical()
 	var worst *classicalVerdict
 	var missing []Fact
-	parts := algorithmParts(metadata, cl)
+	var parts []classicalPart
+	if ok {
+		parts = algorithmParts(metadata, cl)
+	}
+	for _, p := range protocols {
+		parts = append(parts, classicalPart{component: p})
+	}
 	for i := range parts {
 		v := cl.judge(&parts[i], &facts)
 		for _, f := range v.missing {
@@ -135,7 +148,7 @@ func ClassifyClassical(metadata map[string]string) (ClassicalAssessment, bool) {
 	if worst == nil {
 		return out, true
 	}
-	out.Status, out.Family, out.Reason, out.Missing = worst.status, worst.family, worst.reason, missing
+	out.Status, out.Family, out.Component, out.Reason, out.Missing = worst.status, worst.family, worst.component, worst.reason, missing
 	out.Citations = append([]Citation(nil), worst.citations...)
 	return out, true
 }
@@ -147,7 +160,10 @@ type classicalPart struct {
 	run string
 	// unknown is a word that spells no algorithm, cipher mode or parameter.
 	unknown string
-	keyed   bool
+	// component is a protocol version or a cipher suite marker, judged by
+	// the rules that name it.
+	component string
+	keyed     bool
 }
 
 // classicalFacts are the facts about a finding that are not in a part's own
@@ -165,14 +181,23 @@ type classicalFacts struct {
 // does.
 func algorithmParts(metadata map[string]string, cl *classicalData) []classicalPart {
 	keyed := classicalKeyed[strings.ToLower(strings.TrimSpace(metadata["algorithmPrimitive"]))]
+	suite, suiteKey, isSuite := suiteOf(metadata)
 	read := func(keys []string) []classicalPart {
 		parts := make([]classicalPart, 0, len(keys))
 		for _, key := range keys {
+			if isSuite && key == suiteKey {
+				parts = append(parts, partsOfSuite(suite)...)
+				continue
+			}
 			parts = append(parts, partsOfName(metadata[key], keyed, cl)...)
 		}
 		return parts
 	}
-	parts := read(ownNames)
+	own := ownNames
+	if isSuite && !slices.Contains(own, suiteKey) {
+		own = append(slices.Clone(own), suiteKey)
+	}
+	parts := read(own)
 	if slices.ContainsFunc(parts, func(p classicalPart) bool { return p.family.Name != "" }) {
 		return parts
 	}
@@ -200,6 +225,16 @@ func partsOfName(name string, keyed bool, cl *classicalData) []classicalPart {
 	}
 	for i := range parts {
 		parts[i].keyed = keyed
+	}
+	return parts
+}
+
+// partsOfSuite gives a cipher suite's components. Its hash is keyed: a suite
+// uses it in HMAC or in the PRF or HKDF, never for collision resistance.
+func partsOfSuite(suite []suitePart) []classicalPart {
+	parts := make([]classicalPart, 0, len(suite))
+	for _, p := range suite {
+		parts = append(parts, classicalPart{family: p.family, run: p.run, component: p.marker, keyed: true})
 	}
 	return parts
 }
@@ -351,6 +386,7 @@ type classicalData struct {
 type classicalVerdict struct {
 	status    ClassicalStatus
 	family    string
+	component string
 	reason    string
 	citations []Citation
 	missing   []Fact
@@ -360,6 +396,14 @@ type classicalVerdict struct {
 // whose conditions hold decides, and one that needs a missing fact makes the
 // part unassessed.
 func (cl *classicalData) judge(p *classicalPart, facts *classicalFacts) classicalVerdict {
+	if p.component != "" {
+		for i := range cl.Rules {
+			if r := &cl.Rules[i]; slices.Contains(r.Protocols, p.component) || slices.Contains(r.Markers, p.component) {
+				return classicalVerdict{status: r.Status, component: p.component, reason: r.Reason, citations: r.citations}
+			}
+		}
+		return classicalVerdict{status: ClassicalUnassessed, component: p.component, reason: p.component + " has no classical assessment yet"}
+	}
 	if p.family.Name == "" {
 		return classicalVerdict{
 			status: ClassicalUnassessed, missing: []Fact{FactIdentity},
@@ -387,6 +431,8 @@ func (cl *classicalData) judge(p *classicalPart, facts *classicalFacts) classica
 // classicalRule is one row of classical.yaml.
 type classicalRule struct {
 	Families     []string            `yaml:"families"`
+	Protocols    []string            `yaml:"protocols"`
+	Markers      []string            `yaml:"markers"`
 	MinKeyBits   int                 `yaml:"min_key_bits"`
 	MinCurveBits int                 `yaml:"min_curve_bits"`
 	Modes        []string            `yaml:"modes"`
@@ -517,9 +563,17 @@ func isFamilyName(d *dataset, name string) bool {
 }
 
 func (r *classicalRule) validate(d *dataset, sources map[string]classicalSource, used map[string]bool) error {
+	named := 0
+	for _, l := range [][]string{r.Families, r.Protocols, r.Markers} {
+		if len(l) > 0 {
+			named++
+		}
+	}
 	switch {
-	case len(r.Families) == 0:
-		return fmt.Errorf("names no family")
+	case named != 1:
+		return fmt.Errorf("names no family, protocol or marker, or more than one of them")
+	case len(r.Families) == 0 && !r.unconditional():
+		return fmt.Errorf("a protocol or marker rule takes no conditions")
 	case !storedClassical[r.Status]:
 		return fmt.Errorf("invalid status %q (unassessed is never stored)", r.Status)
 	case r.Reason == "":
@@ -532,6 +586,17 @@ func (r *classicalRule) validate(d *dataset, sources map[string]classicalSource,
 	for _, name := range r.Families {
 		if !isFamilyName(d, name) {
 			return fmt.Errorf("unknown family %q (use the family name, not an alias)", name)
+		}
+	}
+	t := mustTLS()
+	for _, name := range r.Protocols {
+		if !slices.Contains(t.protocolNames, name) {
+			return fmt.Errorf("unknown protocol %q (use the name in tls.yaml)", name)
+		}
+	}
+	for _, name := range r.Markers {
+		if !t.markers[name] {
+			return fmt.Errorf("unknown marker %q", name)
 		}
 	}
 	for _, m := range r.Modes {
@@ -556,10 +621,13 @@ func (r *classicalRule) shadows(other *classicalRule) bool {
 	if !r.unconditional() {
 		return false
 	}
-	for _, name := range other.Families {
-		if !slices.Contains(r.Families, name) {
-			return false
+	covers := func(mine, theirs []string) bool {
+		for _, name := range theirs {
+			if !slices.Contains(mine, name) {
+				return false
+			}
 		}
+		return true
 	}
-	return true
+	return covers(r.Families, other.Families) && covers(r.Protocols, other.Protocols) && covers(r.Markers, other.Markers)
 }
