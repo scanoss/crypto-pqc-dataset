@@ -138,14 +138,15 @@ func TestClassicalCompoundsAndFallbacks(t *testing.T) {
 		{md("algorithmFamily", "ML-KEM", "algorithmName", "X25519MLKEM768"), ClassicalAcceptable, "X25519MLKEM768", nil},
 		{md("algorithmName", "Kyber768-X25519"), ClassicalAcceptable, "ML-KEM", nil},
 		// A certificate's signature algorithm is read when the own names spell nothing.
-		{md("assetType", "certificate", "certificateAlgorithm", "sha1WithRSAEncryption"), ClassicalBroken, "SHA-1", []Fact{FactKeyBits}},
-		{md("assetType", "certificate", "signatureAlgorithm", "md5WithRSAEncryption"), ClassicalBroken, "MD5", []Fact{FactKeyBits}},
+		{md("assetType", "certificate", "certificateAlgorithm", "sha1WithRSAEncryption"), ClassicalBroken, "SHA-1", nil},
+		{md("assetType", "certificate", "signatureAlgorithm", "md5WithRSAEncryption"), ClassicalBroken, "MD5", nil},
 		{md("assetType", "certificate", "signatureAlgorithm", "SHA256withECDSA"), ClassicalUnassessed, "ECDSA", []Fact{FactCurve}},
 		// The own names come first, as in Classify.
 		{md("algorithmName", "ML-DSA-65", "certificateAlgorithm", "md5WithRSAEncryption"), ClassicalAcceptable, "ML-DSA", nil},
 		// A deprecated part is a fact; an unjudged one only may be worse, and Missing says so.
+		// Nothing is worse than broken, so a broken finding misses nothing.
 		{md("algorithmName", "3DES-RSA"), ClassicalDeprecated, "3DES", []Fact{FactKeyBits}},
-		{md("algorithmName", "TLS_RSA_WITH_RC4_128_MD5"), ClassicalBroken, "RC4", []Fact{FactKeyBits}},
+		{md("algorithmName", "TLS_RSA_WITH_RC4_128_MD5"), ClassicalBroken, "RC4", nil},
 		// A word that spells no algorithm keeps the finding from being acceptable.
 		{md("algorithmName", "RSA-FOO", "keyLength", "4096"), ClassicalUnassessed, "", []Fact{FactIdentity}},
 		{md("algorithmFamily", "AES", "algorithmName", "A\u200bES"), ClassicalUnassessed, "", []Fact{FactIdentity}},

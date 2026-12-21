@@ -15,16 +15,17 @@ cipher_suites:
   # The OpenSSL hyphen form is read only when the finding is a TLS protocol:
   # its protocolType is one of these, or it carries protocolCipherSuites.
   protocol_types: [tls, ssl, dtls]
-  # OpenSSL names that hold no key-exchange word: RSA key transport with RSA
-  # authentication. Every other OpenSSL name opens with its key exchange.
+  # OpenSSL names its suites key exchange first ("ECDHE-RSA-AES128-GCM-SHA256")
+  # and leaves it out for RSA key transport with RSA authentication
+  # ("AES256-SHA", "DES-CBC3-MD5"). That reading holds only for its own cipher
+  # spellings, which glue the key size on, so a name such as "AES-256-GCM" or
+  # "Serpent-CBC-SHA256" is no OpenSSL suite.
   default_key_exchange: RSA
-  default_key_exchange_names: [
-    NULL-MD5, NULL-SHA, NULL-SHA256, EXP-RC4-MD5, EXP-RC2-CBC-MD5, EXP-DES-CBC-SHA,
-    EXP1024-DES-CBC-SHA, EXP1024-RC4-SHA, RC4-MD5, RC4-SHA, IDEA-CBC-SHA, DES-CBC-SHA,
-    DES-CBC3-SHA, SEED-SHA, AES128-SHA, AES256-SHA, AES128-SHA256, AES256-SHA256,
-    AES128-GCM-SHA256, AES256-GCM-SHA384, AES128-CCM, AES256-CCM, AES128-CCM8, AES256-CCM8,
-    CAMELLIA128-SHA, CAMELLIA256-SHA, CAMELLIA128-SHA256, CAMELLIA256-SHA256,
-    ARIA128-GCM-SHA256, ARIA256-GCM-SHA384]
+  openssl_ciphers: [AES128, AES256, CAMELLIA128, CAMELLIA256, ARIA128, ARIA256, SEED, IDEA, DES,
+    DES-CBC3, RC4, RC4-64, RC2, CHACHA20-POLY1305, "NULL",
+    # The SRP suites spell the size apart ("SRP-AES-256-CBC-SHA", "SRP-3DES-EDE-CBC-SHA").
+    AES-128, AES-256, 3DES]
+  openssl_macs: [SHA, SHA256, SHA384, MD5]
   # Key exchanges with no public key, which open an OpenSSL name ("PSK-AES128-CBC-SHA").
   key_exchange_words: [PSK]
   # The hashes a suite names as its MAC or PRF hash; a suite also names a cipher.
@@ -34,7 +35,7 @@ cipher_suites:
   ignored: [WITH, EDE, CCM8]
   # The only words an OpenSSL name holds besides its components: it glues a
   # key size to its cipher ("AES128") and names no padding.
-  openssl_modes: [GCM, CCM, CCM8, CBC]
+  openssl_modes: [GCM, CCM, CCM8, CBC, EDE]
   # A suite names its MAC by the hash alone, so a name that spells one of
   # these is no suite.
   not_components: [HMAC]
@@ -48,6 +49,7 @@ cipher_suites:
     - {spelling: AECDH, families: [ECDH], markers: [anonymous]}
     - {spelling: anon, markers: [anonymous]}
     - {spelling: DES-CBC3, families: [3DES]}
+    - {spelling: RC4-64, families: [RC4]}
     - {spelling: DES40, families: [DES], markers: [export]}
     - {spelling: "NULL", markers: [null-cipher]}
     - {spelling: EXPORT, markers: [export]}

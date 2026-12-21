@@ -142,8 +142,15 @@ ends with its MAC hash or AEAD word, so OpenSSL cipher-string keywords (`HIGH`, 
 | `TLS_AES_256_GCM_SHA384`, `TLS_CHACHA20_POLY1305_SHA256` | AES, ChaCha20, `not_applicable` | A TLS 1.3 suite names no key exchange; only symmetric parts. |
 | `PSK-AES128-CBC-SHA` | AES, `not_applicable` | A pre-shared key is no public-key algorithm. |
 
-The OpenSSL names with no key-exchange word, and the words a suite spells differently from a family
-(`DSS`, `EDH`, `DES-CBC3`, `NULL`, `EXPORT`, `anon`), are listed in [`tls.yaml`](tls.yaml).
+A TLS 1.3 suite says nothing about the key exchange: the connection's supported groups decide it,
+so `not_applicable` judges the suite only. Whether a TLS 1.3 connection is quantum-vulnerable
+depends on its groups (`X25519` is `vulnerable`, `X25519MLKEM768` is `hybrid`).
+
+OpenSSL names its suites key exchange first and leaves it out for RSA key transport, so an OpenSSL
+name that opens with no key exchange is RSA. That reading holds only when every cipher and MAC is
+spelled as OpenSSL spells its own (`AES128`, `DES-CBC3`, `RC4-64`, `SHA256`): `AES-256-GCM` or
+`Serpent-CBC-SHA256` is no OpenSSL suite. Those spellings, and the words a suite spells differently
+from a family (`DSS`, `EDH`, `ADH`, `NULL`, `EXPORT`, `anon`), are listed in [`tls.yaml`](tls.yaml).
 
 A finding stays `unassessed` when its algorithm is only known at runtime (a name read from
 configuration, a key in a hardware module) or the dataset does not curate it yet. HPKE is
@@ -300,7 +307,7 @@ for _, c := range a.Citations {
 | `Component` | What decided the status when it is no family: a protocol version (`TLS 1.0`) or a cipher suite property (`null-cipher`, `export`). |
 | `Reason` | Why, in English. |
 | `Citations` | `Document`, `Section` (empty when the whole document is cited) and an https `URL`; never empty on `broken` and `deprecated`. |
-| `Missing` | Facts an algorithm in the finding needed and lacked: `key_bits`, `curve`, or `identity` for a word that spells no known algorithm. |
+| `Missing` | Facts an algorithm in the finding needed and lacked: `key_bits`, `curve`, or `identity` for a word that spells no known algorithm. Empty on `broken`, which no missing fact can make worse. |
 | `DatasetVersion` | The `Version()` that produced it. |
 
 | Status | Meaning |
@@ -332,6 +339,8 @@ How a finding is read:
   cannot be told apart from a signature or a collision-resistant use, so it reads as one: `broken`.
 - **Modes only when stated.** ECB is read from `algorithmMode` or a word of the name
   (`AES/ECB/PKCS5Padding`). A finding that states no mode is judged on its cipher alone.
+- **Ties.** When several algorithms or components share the worst status, `Classify`'s family
+  decides, else the first in the name: `EXP-RC4-MD5` is broken by `export`, not by RC4.
 - **Cipher suites by component.** A suite is judged by its worst component. Its hash is keyed, used
   in HMAC or in the PRF or HKDF, so the `SHA` of `AES256-SHA` (HMAC-SHA1) is `deprecated`, not
   `broken`. The curve and key sizes are negotiated, never in the name, so an ECDHE or RSA suite is
@@ -364,13 +373,15 @@ How a finding is read:
 | SSL 2.0 | `broken` | RFC 6176 Sec. 2, 3; RFC 9325 Sec. 3.1.1 |
 | SSL 3.0 | `broken` | RFC 7568 Sec. 3, 4; RFC 9325 Sec. 3.1.1 |
 | TLS 1.0, TLS 1.1 | `deprecated` | RFC 8996 Sec. 4, 5; RFC 9325 Sec. 3.1.1 |
-| NULL and export cipher suites | `broken` | RFC 9325 Sec. 4.1 |
+| NULL cipher suites (no confidentiality) | `broken` | RFC 9325 Sec. 4.1 |
+| Export cipher suites | `broken` | FREAK (CVE-2015-0204); Logjam (CVE-2015-4000); RFC 9325 Sec. 4.1 |
+| Anonymous cipher suites (no authentication) | `broken` | RFC 5246 Appendix A.5, F.1.1.1 |
 
 Acceptable: RSA and DH from 2048 bits, the elliptic-curve families above from 224 bits, EdDSA,
 secp256k1 and SM2, SHA-2, SHA-3, BLAKE2, BLAKE3, SM3, Streebog, Ascon, the block ciphers above in any
 other mode, ChaCha20, Salsa20, HMAC, KMAC, CMAC, GMAC, Poly1305, HKDF, PBKDF2, PBES2, PBMAC1,
 SP800-108, Argon2, bcrypt, scrypt, yescrypt, the NIST DRBGs, the post-quantum families, the
-hybrids, TLS 1.2 and TLS 1.3. Anonymous cipher suites have no rule yet. Every other family is `unassessed` until a cited rule covers it; `classical_test.go`
+hybrids, TLS 1.2 and TLS 1.3. Every other family is `unassessed` until a cited rule covers it; `classical_test.go`
 lists them, so a new family needs a rule or a line there.
 
 ### Changing the classical rules

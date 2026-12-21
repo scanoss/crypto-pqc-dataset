@@ -28,7 +28,8 @@ type suiteVocabulary struct {
 	Endings            []string    `yaml:"endings"`
 	ProtocolTypes      []string    `yaml:"protocol_types"`
 	DefaultKeyExchange string      `yaml:"default_key_exchange"`
-	DefaultNames       []string    `yaml:"default_key_exchange_names"`
+	OpenSSLCiphers     []string    `yaml:"openssl_ciphers"`
+	OpenSSLMACs        []string    `yaml:"openssl_macs"`
 	KeyExchangeWords   []string    `yaml:"key_exchange_words"`
 	MACs               []string    `yaml:"macs"`
 	Ignored            []string    `yaml:"ignored"`
@@ -52,7 +53,7 @@ type tlsProtocol struct {
 // tlsData is tls.yaml, validated and indexed on normalized spellings.
 type tlsData struct {
 	prefixes, endings, protocolTypes, keyExchangeWords, ignored, markers map[string]bool
-	defaultNames, macs                                                   map[string]bool
+	opensslCiphers, opensslMACs, macs                                    map[string]bool
 	opensslModes, notComponents                                          map[string]bool
 	defaultKeyExchange                                                   Family
 	words                                                                map[string]suiteWord
@@ -100,8 +101,15 @@ func parseTLS(b []byte, d *dataset) (*tlsData, error) {
 		}
 		return m
 	}
+	upper := func(words []string) map[string]bool {
+		m := map[string]bool{}
+		for _, w := range words {
+			m[strings.ToUpper(w)] = true
+		}
+		return m
+	}
 	t := &tlsData{
-		prefixes: set(v.Prefixes), endings: set(v.Endings), keyExchangeWords: set(v.KeyExchangeWords), defaultNames: set(v.DefaultNames), macs: map[string]bool{}, ignored: set(v.Ignored),
+		prefixes: set(v.Prefixes), endings: set(v.Endings), keyExchangeWords: set(v.KeyExchangeWords), opensslCiphers: upper(v.OpenSSLCiphers), opensslMACs: upper(v.OpenSSLMACs), macs: map[string]bool{}, ignored: set(v.Ignored),
 		protocolTypes: set(v.ProtocolTypes), opensslModes: set(v.OpenSSLModes), notComponents: map[string]bool{}, markers: map[string]bool{}, words: map[string]suiteWord{}, protocols: map[string]string{},
 	}
 	if len(t.prefixes) == 0 || len(t.endings) == 0 || len(t.protocolTypes) == 0 {
@@ -211,14 +219,27 @@ func (t *tlsData) parseSuite(name string, tlsContext bool) ([]suitePart, bool) {
 		return nil, false
 	}
 	if openssl {
-		switch {
-		case t.defaultNames[normalize(name)]:
-			parts = append([]suitePart{{family: t.defaultKeyExchange, run: t.defaultKeyExchange.Name}}, parts...)
-		case !t.startsWithKeyExchange(words[0], parts):
+		if slices.ContainsFunc(parts, func(p suitePart) bool { return !t.opensslSpelling(p) }) {
 			return nil, false
+		}
+		if !t.startsWithKeyExchange(words[0], parts) {
+			parts = append([]suitePart{{family: t.defaultKeyExchange, run: t.defaultKeyExchange.Name}}, parts...)
 		}
 	}
 	return parts, true
+}
+
+// opensslSpelling reports a cipher or MAC component spelled as OpenSSL
+// spells its own ("AES128", "DES-CBC3", "SHA256"), compared case-insensitively
+// with the hyphens kept.
+func (t *tlsData) opensslSpelling(p suitePart) bool {
+	switch run := strings.ToUpper(p.run); {
+	case t.isCipher(p):
+		return t.opensslCiphers[run]
+	case p.family.Name != "" && t.macs[p.family.Name]:
+		return t.opensslMACs[run]
+	}
+	return true
 }
 
 // isCipher reports a bulk cipher component: a symmetric family that is no

@@ -93,16 +93,29 @@ func TestTLSCipherSuites(t *testing.T) {
 		{tlsSuiteFinding("TLS_RSA_WITH_3DES_EDE_CBC_SHA"), "RSA", Vulnerable, ClassicalDeprecated, "3DES", []Fact{FactKeyBits}},
 		{tlsSuiteFinding("AES256-SHA"), "RSA", Vulnerable, ClassicalDeprecated, "SHA-1", []Fact{FactKeyBits}},
 		{tlsSuiteFinding("DES-CBC3-SHA"), "RSA", Vulnerable, ClassicalDeprecated, "3DES", []Fact{FactKeyBits}},
-		{tlsSuiteFinding("RC4-MD5"), "RSA", Vulnerable, ClassicalBroken, "RC4", []Fact{FactKeyBits}},
-		{tlsSuiteFinding("NULL-SHA256"), "RSA", Vulnerable, ClassicalBroken, "null-cipher", []Fact{FactKeyBits}},
-		{tlsSuiteFinding("EXP-RC4-MD5"), "RSA", Vulnerable, ClassicalBroken, "export", []Fact{FactKeyBits}},
-		{tlsSuiteFinding("TLS_RSA_EXPORT_WITH_DES40_CBC_SHA"), "RSA", Vulnerable, ClassicalBroken, "export", []Fact{FactKeyBits}},
-		{tlsSuiteFinding("TLS_RSA_WITH_NULL_SHA"), "RSA", Vulnerable, ClassicalBroken, "null-cipher", []Fact{FactKeyBits}},
+		{tlsSuiteFinding("RC4-MD5"), "RSA", Vulnerable, ClassicalBroken, "RC4", nil},
+		{tlsSuiteFinding("NULL-SHA256"), "RSA", Vulnerable, ClassicalBroken, "null-cipher", nil},
+		// A tie between broken components goes to the first in the name.
+		{tlsSuiteFinding("EXP-RC4-MD5"), "RSA", Vulnerable, ClassicalBroken, "export", nil},
+		{tlsSuiteFinding("TLS_RSA_EXPORT_WITH_DES40_CBC_SHA"), "RSA", Vulnerable, ClassicalBroken, "export", nil},
+		{tlsSuiteFinding("TLS_RSA_WITH_NULL_SHA"), "RSA", Vulnerable, ClassicalBroken, "null-cipher", nil},
 		// A pre-shared key is no public-key algorithm.
 		{tlsSuiteFinding("PSK-AES128-CBC-SHA"), "AES", NotApplicable, ClassicalDeprecated, "SHA-1", nil},
 		{tlsSuiteFinding("TLS_PSK_WITH_AES_128_GCM_SHA256"), "AES", NotApplicable, ClassicalAcceptable, "AES", nil},
-		// Anonymous has no rule yet; the keyed SHA-1 still decides.
-		{tlsSuiteFinding("TLS_DH_anon_WITH_AES_128_CBC_SHA"), "DH", Vulnerable, ClassicalDeprecated, "SHA-1", []Fact{FactKeyBits}},
+		// An anonymous suite authenticates no peer.
+		{tlsSuiteFinding("TLS_DH_anon_WITH_AES_128_CBC_SHA"), "DH", Vulnerable, ClassicalBroken, "anonymous", nil},
+		{tlsSuiteFinding("TLS_ECDH_anon_WITH_AES_256_CBC_SHA"), "ECDH", Vulnerable, ClassicalBroken, "anonymous", nil},
+		{tlsSuiteFinding("ADH-AES256-GCM-SHA384"), "DH", Vulnerable, ClassicalBroken, "anonymous", nil},
+		{tlsSuiteFinding("AECDH-AES128-SHA"), "ECDH", Vulnerable, ClassicalBroken, "anonymous", nil},
+		// SSLv2-era OpenSSL names are RSA key transport too.
+		{tlsSuiteFinding("RC2-CBC-MD5"), "RSA", Vulnerable, ClassicalBroken, "RC2", nil},
+		{tlsSuiteFinding("DES-CBC3-MD5"), "RSA", Vulnerable, ClassicalDeprecated, "3DES", []Fact{FactKeyBits}},
+		{tlsSuiteFinding("RC4-64-MD5"), "RSA", Vulnerable, ClassicalBroken, "RC4", nil},
+		{tlsSuiteFinding("IDEA-CBC-MD5"), "RSA", Vulnerable, ClassicalDeprecated, "IDEA", []Fact{FactKeyBits}},
+		{tlsSuiteFinding("EXP-RC2-CBC-MD5"), "RSA", Vulnerable, ClassicalBroken, "export", nil},
+		{tlsSuiteFinding("AES128-CCM8"), "RSA", Vulnerable, ClassicalUnassessed, "RSA", []Fact{FactKeyBits}},
+		// SRP spells the cipher size apart.
+		{tlsSuiteFinding("SRP-AES-256-CBC-SHA"), "SRP", Vulnerable, ClassicalDeprecated, "SHA-1", nil},
 		// A protocol version beside the suite is judged too.
 		{md("protocolType", "tls", "protocolVersion", "1.0", "protocolCipherSuites", "ECDHE-ECDSA-AES256-GCM-SHA384", "ellipticCurve", "P-256"), "ECDH", Vulnerable, ClassicalDeprecated, "TLS 1.0", []Fact{FactCurve}},
 		// An IANA name needs no TLS context.
@@ -133,9 +146,32 @@ func TestTLSOpenSSLFormNeedsATLSFinding(t *testing.T) {
 			t.Errorf("Classify(%q) outside TLS = %s; want %s", name, f.Name, want)
 		}
 	}
-	for _, name := range []string{"AES-256-GCM", "AES-CBC-SHA256", "pbkdf2-sha-256", "AES-128-CBC-HMAC-SHA256", "SHA256-RSA"} {
+	for _, name := range []string{"AES-256-GCM", "AES-CBC-SHA256", "pbkdf2-sha-256", "AES-128-CBC-HMAC-SHA256", "SHA256-RSA", "Serpent-CBC-SHA256", "AES128-SHA-384", "CHACHA20POLY1305-SHA-384"} {
 		if _, _, ok := suiteOf(md("algorithmName", name, "protocolType", "tls")); ok {
 			t.Errorf("%q in a TLS finding was read as a cipher suite", name)
+		}
+	}
+}
+
+// ChaCha20 suites carry ChaCha20's own reason, not the AES text.
+func TestTLSChaCha20Reason(t *testing.T) {
+	a, _ := ClassifyClassical(tlsSuiteFinding("TLS_CHACHA20_POLY1305_SHA256"))
+	if !strings.Contains(a.Reason, "RFC 8439") || strings.Contains(a.Reason, "AES") {
+		t.Errorf("reason %q", a.Reason)
+	}
+}
+
+// Export suites cite the attacks that break them, not only the BCP.
+func TestTLSExportCitesTheAttacks(t *testing.T) {
+	a, _ := ClassifyClassical(tlsSuiteFinding("EXP-RC4-MD5"))
+	var docs []string
+	for _, c := range a.Citations {
+		docs = append(docs, c.Document)
+	}
+	all := strings.Join(docs, "|")
+	for _, want := range []string{"CVE-2015-0204", "CVE-2015-4000", "RFC 9325"} {
+		if !strings.Contains(all, want) {
+			t.Errorf("export citations %q lack %s", all, want)
 		}
 	}
 }
@@ -153,7 +189,7 @@ func TestTLSSignatureAlgorithmNames(t *testing.T) {
 // Every protocol and marker in tls.yaml has a classical rule, or is listed
 // here with why not.
 func TestEveryTLSComponentIsClassicallyReviewed(t *testing.T) {
-	unreviewed := map[string]string{"anonymous": "no source reviewed for unauthenticated suites"}
+	unreviewed := map[string]string{}
 	named := map[string]bool{}
 	for _, r := range mustClassical().Rules {
 		for _, n := range append(slices.Clone(r.Protocols), r.Markers...) {

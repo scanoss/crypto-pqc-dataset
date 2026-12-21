@@ -80,7 +80,7 @@ type ClassicalAssessment struct {
 	// Missing lists the facts an algorithm in the finding needed and did not
 	// have: key_bits, curve, or identity for a word that spells no known
 	// algorithm. On an unassessed finding it says why; beside a deprecated
-	// one it says the status is a lower bound.
+	// one it says the status is a lower bound. Empty on a broken one.
 	Missing []Fact
 	// DatasetVersion is the Version that produced the assessment.
 	DatasetVersion string
@@ -149,6 +149,9 @@ func ClassifyClassical(metadata map[string]string) (ClassicalAssessment, bool) {
 		return out, true
 	}
 	out.Status, out.Family, out.Component, out.Reason, out.Missing = worst.status, worst.family, worst.component, worst.reason, missing
+	if out.Status == ClassicalBroken {
+		out.Missing = nil // no missing fact can make it worse
+	}
 	out.Citations = append([]Citation(nil), worst.citations...)
 	return out, true
 }
