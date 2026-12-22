@@ -52,19 +52,19 @@ func checkTLS(t *testing.T, cases []tlsCase) {
 	}
 }
 
-// Protocol versions have no PQC family, but a classical status: SSL is
+// A protocol version is not_applicable to PQC, with a classical status: SSL is
 // broken, TLS 1.0 and 1.1 are deprecated, TLS 1.2 and 1.3 are acceptable.
 func TestTLSProtocolVersions(t *testing.T) {
 	checkTLS(t, []tlsCase{
-		{tlsProtocolFinding("TLSv1", "1.0"), "", Unassessed, ClassicalDeprecated, "TLS 1.0", nil},
-		{tlsProtocolFinding("TLSv1.1", "1.1"), "", Unassessed, ClassicalDeprecated, "TLS 1.1", nil},
-		{tlsProtocolFinding("TLSv1.2", "1.2"), "", Unassessed, ClassicalAcceptable, "TLS 1.2", nil},
-		{tlsProtocolFinding("TLSv1.3", "1.3"), "", Unassessed, ClassicalAcceptable, "TLS 1.3", nil},
-		{md("assetType", "protocol", "protocolType", "ssl", "protocolVersion", "3.0", "algorithmName", "SSLv3"), "", Unassessed, ClassicalBroken, "SSL 3.0", nil},
-		{md("algorithmName", "SSLv2"), "", Unassessed, ClassicalBroken, "SSL 2.0", nil},
+		{tlsProtocolFinding("TLSv1", "1.0"), "TLS 1.0", NotApplicable, ClassicalDeprecated, "TLS 1.0", nil},
+		{tlsProtocolFinding("TLSv1.1", "1.1"), "TLS 1.1", NotApplicable, ClassicalDeprecated, "TLS 1.1", nil},
+		{tlsProtocolFinding("TLSv1.2", "1.2"), "TLS 1.2", NotApplicable, ClassicalAcceptable, "TLS 1.2", nil},
+		{tlsProtocolFinding("TLSv1.3", "1.3"), "TLS 1.3", NotApplicable, ClassicalAcceptable, "TLS 1.3", nil},
+		{md("assetType", "protocol", "protocolType", "ssl", "protocolVersion", "3.0", "algorithmName", "SSLv3"), "SSL 3.0", NotApplicable, ClassicalBroken, "SSL 3.0", nil},
+		{md("algorithmName", "SSLv2"), "SSL 2.0", NotApplicable, ClassicalBroken, "SSL 2.0", nil},
 		// protocolType and protocolVersion alone spell the version.
-		{md("protocolType", "tls", "protocolVersion", "1.1"), "", Unassessed, ClassicalDeprecated, "TLS 1.1", nil},
-		{md("algorithmName", "VersionTLS13"), "", Unassessed, ClassicalAcceptable, "TLS 1.3", nil},
+		{md("protocolType", "tls", "protocolVersion", "1.1"), "TLS 1.1", NotApplicable, ClassicalDeprecated, "TLS 1.1", nil},
+		{md("algorithmName", "VersionTLS13"), "TLS 1.3", NotApplicable, ClassicalAcceptable, "TLS 1.3", nil},
 	})
 	if _, ok := ClassifyClassical(md("protocolVersion", "1.2")); ok {
 		t.Error("a bare version number with no protocol type was read as a TLS version")

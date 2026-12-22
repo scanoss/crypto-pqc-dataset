@@ -411,6 +411,17 @@ func classifyIdentity(metadata map[string]string) (Family, bool) {
 			return f, true
 		}
 	}
+	// A key agreement named by its TLS group, such as ffdhe2048.
+	if metadata["algorithmPrimitive"] == primitiveKeyAgree {
+		if f, ok := ResolveTLSGroup(metadata["algorithmName"]); ok {
+			return f, true
+		}
+	}
+	// A protocol version alone says nothing about quantum safety: its key
+	// exchange and signatures do.
+	if v := protocolsOf(metadata); len(v) == 1 && metadata["protocolCipherSuites"] == "" {
+		return Family{Name: v[0], PQCStatus: NotApplicable}, true
+	}
 	return Family{}, false
 }
 
