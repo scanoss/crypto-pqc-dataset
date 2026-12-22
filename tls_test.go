@@ -156,7 +156,7 @@ func TestTLSOpenSSLFormNeedsATLSFinding(t *testing.T) {
 // ChaCha20 suites carry ChaCha20's own reason, not the AES text.
 func TestTLSChaCha20Reason(t *testing.T) {
 	a, _ := ClassifyClassical(tlsSuiteFinding("TLS_CHACHA20_POLY1305_SHA256"))
-	if !strings.Contains(a.Reason, "RFC 8439") || strings.Contains(a.Reason, "AES") {
+	if !strings.Contains(a.Reason, "ChaCha") || strings.Contains(a.Reason, "AES") {
 		t.Errorf("reason %q", a.Reason)
 	}
 }

@@ -191,7 +191,7 @@ rules:
     reason: "no practical attack on the cipher; AES-128, AES-192 and AES-256 are acceptable (SP 800-131A Rev. 2, Table 1)"
   - families: [ChaCha20, Salsa20]
     status: acceptable
-    reason: "no practical attack on the cipher; ChaCha20 with Poly1305 is the AEAD of RFC 8439 and a TLS 1.3 cipher suite (RFC 8446, Sec. 9.1)"
+    reason: "no practical attack on the ChaCha and Salsa20 stream ciphers"
 
   # MACs, KDFs, password hashing and random bit generation.
   - families: [PBKDF1]
