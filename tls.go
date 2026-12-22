@@ -362,3 +362,11 @@ func negated(metadata map[string]string) bool {
 	}
 	return false
 }
+
+// IsTLSSuite reports whether name parses as a whole cipher suite, IANA
+// (TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256) or OpenSSL (ECDHE-RSA-AES128-GCM-SHA256).
+// A fragment such as ECDHE-RSA is not one.
+func IsTLSSuite(name string) bool {
+	_, ok := mustTLS().parseSuite(strings.TrimSpace(name), true)
+	return ok
+}
