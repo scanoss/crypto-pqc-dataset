@@ -8,6 +8,8 @@ The dataset version is the module tag (`vX.Y.Z`) and is exposed by `Version()`.
 
 ## [Unreleased]
 
+## [1.7.0] - 2026-12-28
+
 ### Added
 
 - 43 standardised elliptic curves the registry lacked, so `ResolveCurve` finds them and a key on a weak
@@ -196,7 +198,8 @@ The dataset version is the module tag (`vX.Y.Z`) and is exposed by `Version()`.
   families.
 - `Classify` also reads a certificate's `certificateAlgorithm` and `signatureAlgorithm`.
 
-[Unreleased]: https://github.com/scanoss/crypto-pqc-dataset/compare/v1.6.0...HEAD
+[Unreleased]: https://github.com/scanoss/crypto-pqc-dataset/compare/v1.7.0...HEAD
+[1.7.0]: https://github.com/scanoss/crypto-pqc-dataset/compare/v1.6.0...v1.7.0
 [1.6.0]: https://github.com/scanoss/crypto-pqc-dataset/compare/v1.5.0...v1.6.0
 [1.5.0]: https://github.com/scanoss/crypto-pqc-dataset/compare/v1.4.0...v1.5.0
 [1.4.0]: https://github.com/scanoss/crypto-pqc-dataset/compare/v1.3.0...v1.4.0
