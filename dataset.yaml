@@ -224,7 +224,7 @@ families:
   - name: "Brainpool"
     pqc_status: vulnerable
     kind: dual
-    aliases: ["brainpoolP224r1", "brainpoolP224t1", "brainpoolP256r1", "brainpoolP256t1", "brainpoolP320r1", "brainpoolP320t1", "brainpoolP384r1", "brainpoolP384t1", "brainpoolP512r1", "brainpoolP512t1", "DH27", "DH28", "DH29", "DH30"]
+    aliases: ["brainpoolP160r1", "brainpoolP160t1", "brainpoolP192r1", "brainpoolP192t1", "brainpoolP224r1", "brainpoolP224t1", "brainpoolP256r1", "brainpoolP256t1", "brainpoolP320r1", "brainpoolP320t1", "brainpoolP384r1", "brainpoolP384t1", "brainpoolP512r1", "brainpoolP512t1", "DH27", "DH28", "DH29", "DH30"]
   - name: "Rabin"
     pqc_status: vulnerable
     kind: dual
@@ -398,9 +398,29 @@ families:
 # class is the curve's form, or pairing-friendly for a curve built for
 # pairings (whatever its form), since that is what a policy asks about.
 # bits is the key size a keyLength or materialSize beside the curve must
-# state. ResolveCurve also finds an alias that is a whole part of a compound
-# algorithm name, never inside a hybrid's spelling: a hybrid names its
-# classical curve with curve: on its family row.
+# state: the bit length of the field size, which is the number in the curve's
+# name (FIPS 186-4 Sec. 6.1.1: "xxx indicates the bit length of the field
+# size"; SEC 2 v1.0 Sec. 2.1 and 3.1: the number in a nickname is the length
+# in bits of the field size p, or the field size m). On a binary-field curve it
+# is the field degree m, never the bit length of the group order n (secp160r1
+# has a 160-bit field and a 161-bit order). ResolveCurve also finds an alias
+# that is a whole part of a compound algorithm name, never inside a hybrid's
+# spelling: a hybrid names its classical curve with curve: on its family row.
+#
+# Sources of the rows below, with the OID each curve carries there:
+#   nist/       FIPS 186-4 Sec. 6.1.1 and App. D.1 (the P-, K- and B- curves);
+#               SP 800-186 Sec. 3.3.1.1 and 3.3.2.1 (K-163 and B-163 are
+#               legacy-use only); RFC 4492 Table 6 and RFC 5480 Sec. 2.1.1.1
+#               (K-163 is sect163k1 and B-163 is sect163r2, not sect163r1).
+#   secg/       SEC 2 v1.0 (September 2000) Sec. 2, 3 and App. A.2. SEC 2 v2.0
+#               (January 2010) dropped the curves below 192 bits over Fp and
+#               sect113, sect131 and sect193; v1.0 still defines them.
+#   x962/       ANSI X9.62 names and OIDs, as RFC 3279 Sec. 2.3.5 lists them.
+#   brainpool/  RFC 5639 Sec. 3 (domain parameters) and Sec. 4.1 (OIDs).
+# The ansip and ansit aliases are the CycloneDX 1.7 x963 (ANSI X9.63) names;
+# c2pnb176v1 is OpenSSL's spelling of X9.62's c2pnb176w1 (same OID,
+# 1.2.840.10045.3.0.4). A name without its slash is a spelling too, so the SSH
+# curve identifier nistk163 (RFC 5656 Sec. 10.2) is nist/K-163 already.
 curves:
   - name: "nist/P-192"
     class: weierstrass
@@ -442,6 +462,92 @@ curves:
     class: weierstrass
     bits: 239
     aliases: ["prime239v3"]
+# ANSI X9.62 binary-field curves: names and OIDs from RFC 3279 Sec. 2.3.5, the
+# number in each name is the field degree m.
+  - name: "x962/c2pnb163v1"
+    class: weierstrass
+    bits: 163
+    aliases: ["c2pnb163v1"]
+  - name: "x962/c2pnb163v2"
+    class: weierstrass
+    bits: 163
+    aliases: ["c2pnb163v2"]
+  - name: "x962/c2pnb163v3"
+    class: weierstrass
+    bits: 163
+    aliases: ["c2pnb163v3"]
+  - name: "x962/c2pnb176w1"
+    class: weierstrass
+    bits: 176
+    aliases: ["c2pnb176w1", "c2pnb176v1"]
+  - name: "x962/c2tnb191v1"
+    class: weierstrass
+    bits: 191
+    aliases: ["c2tnb191v1"]
+  - name: "x962/c2tnb191v2"
+    class: weierstrass
+    bits: 191
+    aliases: ["c2tnb191v2"]
+  - name: "x962/c2tnb191v3"
+    class: weierstrass
+    bits: 191
+    aliases: ["c2tnb191v3"]
+  - name: "x962/c2onb191v4"
+    class: weierstrass
+    bits: 191
+    aliases: ["c2onb191v4"]
+  - name: "x962/c2onb191v5"
+    class: weierstrass
+    bits: 191
+    aliases: ["c2onb191v5"]
+  - name: "x962/c2pnb208w1"
+    class: weierstrass
+    bits: 208
+    aliases: ["c2pnb208w1"]
+  - name: "x962/c2tnb239v1"
+    class: weierstrass
+    bits: 239
+    aliases: ["c2tnb239v1"]
+  - name: "x962/c2tnb239v2"
+    class: weierstrass
+    bits: 239
+    aliases: ["c2tnb239v2"]
+  - name: "x962/c2tnb239v3"
+    class: weierstrass
+    bits: 239
+    aliases: ["c2tnb239v3"]
+  - name: "x962/c2onb239v4"
+    class: weierstrass
+    bits: 239
+    aliases: ["c2onb239v4"]
+  - name: "x962/c2onb239v5"
+    class: weierstrass
+    bits: 239
+    aliases: ["c2onb239v5"]
+  - name: "x962/c2pnb272w1"
+    class: weierstrass
+    bits: 272
+    aliases: ["c2pnb272w1"]
+  - name: "x962/c2pnb304w1"
+    class: weierstrass
+    bits: 304
+    aliases: ["c2pnb304w1"]
+  - name: "x962/c2tnb359v1"
+    class: weierstrass
+    bits: 359
+    aliases: ["c2tnb359v1"]
+  - name: "x962/c2pnb368w1"
+    class: weierstrass
+    bits: 368
+    aliases: ["c2pnb368w1"]
+  - name: "x962/c2tnb431r1"
+    class: weierstrass
+    bits: 431
+    aliases: ["c2tnb431r1"]
+  - name: "nist/K-163"
+    class: weierstrass
+    bits: 163
+    aliases: ["K-163", "sect163k1", "ansit163k1"]
   - name: "nist/K-233"
     class: weierstrass
     bits: 233
@@ -458,6 +564,10 @@ curves:
     class: weierstrass
     bits: 571
     aliases: ["K-571", "sect571k1"]
+  - name: "nist/B-163"
+    class: weierstrass
+    bits: 163
+    aliases: ["B-163", "sect163r2", "ansit163r2"]
   - name: "nist/B-233"
     class: weierstrass
     bits: 233
@@ -474,10 +584,96 @@ curves:
     class: weierstrass
     bits: 571
     aliases: ["B-571", "sect571r1"]
+# SEC 2 v1.0 curves the NIST and X9.62 rows above do not cover. The numbers in
+# the names are the field sizes SEC 2 Tables 1 and 4 list.
+  - name: "secg/secp112r1"
+    class: weierstrass
+    bits: 112
+    aliases: ["secp112r1"]
+  - name: "secg/secp112r2"
+    class: weierstrass
+    bits: 112
+    aliases: ["secp112r2"]
+  - name: "secg/secp128r1"
+    class: weierstrass
+    bits: 128
+    aliases: ["secp128r1"]
+  - name: "secg/secp128r2"
+    class: weierstrass
+    bits: 128
+    aliases: ["secp128r2"]
+  - name: "secg/secp160k1"
+    class: weierstrass
+    bits: 160
+    aliases: ["secp160k1", "ansip160k1"]
+  - name: "secg/secp160r1"
+    class: weierstrass
+    bits: 160
+    aliases: ["secp160r1", "ansip160r1"]
+  - name: "secg/secp160r2"
+    class: weierstrass
+    bits: 160
+    aliases: ["secp160r2", "ansip160r2"]
+  - name: "secg/secp192k1"
+    class: weierstrass
+    bits: 192
+    aliases: ["secp192k1", "ansip192k1"]
+  - name: "secg/secp224k1"
+    class: weierstrass
+    bits: 224
+    aliases: ["secp224k1", "ansip224k1"]
+  - name: "secg/sect113r1"
+    class: weierstrass
+    bits: 113
+    aliases: ["sect113r1"]
+  - name: "secg/sect113r2"
+    class: weierstrass
+    bits: 113
+    aliases: ["sect113r2"]
+  - name: "secg/sect131r1"
+    class: weierstrass
+    bits: 131
+    aliases: ["sect131r1"]
+  - name: "secg/sect131r2"
+    class: weierstrass
+    bits: 131
+    aliases: ["sect131r2"]
+  - name: "secg/sect163r1"
+    class: weierstrass
+    bits: 163
+    aliases: ["sect163r1", "ansit163r1"]
+  - name: "secg/sect193r1"
+    class: weierstrass
+    bits: 193
+    aliases: ["sect193r1", "ansit193r1"]
+  - name: "secg/sect193r2"
+    class: weierstrass
+    bits: 193
+    aliases: ["sect193r2", "ansit193r2"]
+  - name: "secg/sect239k1"
+    class: weierstrass
+    bits: 239
+    aliases: ["sect239k1", "ansit239k1"]
   - name: "secg/secp256k1"
     class: weierstrass
     bits: 256
     aliases: ["secp256k1", "ansip256k1", "ES256K", "P-256K", "ECC_SECG_P256K1"]
+  - name: "brainpool/brainpoolP160r1"
+    class: weierstrass
+    bits: 160
+    aliases: ["brainpoolP160r1"]
+  - name: "brainpool/brainpoolP160t1"
+    class: weierstrass
+    bits: 160
+    aliases: ["brainpoolP160t1"]
+  - name: "brainpool/brainpoolP192r1"
+    class: weierstrass
+    bits: 192
+    aliases: ["brainpoolP192r1"]
+  - name: "brainpool/brainpoolP192t1"
+    class: weierstrass
+    bits: 192
+    aliases: ["brainpoolP192t1"]
   - name: "brainpool/brainpoolP224r1"
     class: weierstrass
     bits: 224
