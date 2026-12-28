@@ -113,6 +113,13 @@ func TestClassicalPublicKey(t *testing.T) {
 		{md("algorithmFamily", "ECDSA", "ellipticCurve", "P-192"), ClassicalDeprecated, "ECDSA", nil},
 		{md("algorithmFamily", "ECDH", "ellipticCurve", "prime192v2"), ClassicalDeprecated, "ECDH", nil},
 		{md("algorithmFamily", "ECDSA", "ellipticCurve", "P-224"), ClassicalAcceptable, "ECDSA", nil},
+		// secp160r1 is weaker than P-192; the binary and X9.62 curves count by field size.
+		{md("algorithmFamily", "ECDSA", "ellipticCurve", "secp160r1"), ClassicalDeprecated, "ECDSA", nil},
+		{md("algorithmFamily", "ECDH", "ellipticCurve", "sect163k1"), ClassicalDeprecated, "ECDH", nil},
+		{md("algorithmFamily", "ECDSA", "ellipticCurve", "c2pnb208w1"), ClassicalDeprecated, "ECDSA", nil},
+		{md("algorithmFamily", "ECDSA", "ellipticCurve", "sect239k1"), ClassicalAcceptable, "ECDSA", nil},
+		{md("algorithmFamily", "EC", "materialCurve", "brainpoolP192r1"), ClassicalDeprecated, "EC", nil},
+		{md("algorithmName", "brainpoolP160r1"), ClassicalDeprecated, "Brainpool", nil},
 		{md("algorithmFamily", "ECDSA", "algorithmName", "ECDSA-P-256-SHA-256"), ClassicalAcceptable, "ECDSA", nil},
 		{md("algorithmFamily", "ECDSA"), ClassicalUnassessed, "ECDSA", []Fact{FactCurve}},
 		// algorithmParameterSetIdentifier is the hash size on ECDSA-SHA384, never a curve.

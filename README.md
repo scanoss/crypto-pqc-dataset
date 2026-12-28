@@ -371,7 +371,7 @@ The data lives in [`dataset.yaml`](dataset.yaml) and is embedded at build time.
 | `families[].curve` | Hybrids only: the registry curve of the classical half, such as `nist/P-384` on `SecP384r1MLKEM1024`. A hybrid's spelling is never a curve alias. |
 | `curves[].name` | The CycloneDX 1.7 `ellipticCurve` spelling, such as `nist/P-256`. |
 | `curves[].class` | `weierstrass`, `montgomery`, `edwards`, or `pairing-friendly` for a curve built for pairings. |
-| `curves[].bits` | The key size: a `keyLength` or `materialSize` beside the curve must state it for an approval to stand. |
+| `curves[].bits` | The key size: a `keyLength` or `materialSize` beside the curve must state it for an approval to stand. It is the bit length of the field size, the number in a NIST, SEC 2, X9.62 or Brainpool name: the field degree `m` on a binary-field curve (`sect163k1`, `c2pnb208w1`), never the bit length of the group order (`secp160r1` has a 160-bit field and a 161-bit order). |
 | `curves[].aliases` | Other spellings: SECG, X9.62, SSH, JOSE and library names. |
 | `dh_groups[]` | A finite-field group: `name`, modulus `bits`, defining `source` and `aliases`. |
 
