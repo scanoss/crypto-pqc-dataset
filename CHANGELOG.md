@@ -8,6 +8,27 @@ The dataset version is the module tag (`vX.Y.Z`) and is exposed by `Version()`.
 
 ## [Unreleased]
 
+### Added
+
+- 43 standardised elliptic curves the registry lacked, so `ResolveCurve` finds them and a key on a weak
+  one is no longer an unknown curve. SEC 2 v1.0: `secp112r1`, `secp112r2`, `secp128r1`, `secp128r2`,
+  `secp160k1`, `secp160r1`, `secp160r2`, `secp192k1`, `secp224k1`, `sect113r1`, `sect113r2`, `sect131r1`,
+  `sect131r2`, `sect163r1`, `sect193r1`, `sect193r2` and `sect239k1`. NIST K-163 (`sect163k1`) and B-163
+  (`sect163r2`), legacy-use only in SP 800-186. The 20 ANSI X9.62 curves over F2m, `c2pnb163v1` to
+  `c2tnb431r1`, with OpenSSL's `c2pnb176v1` for `c2pnb176w1`. RFC 5639 `brainpoolP160r1`,
+  `brainpoolP160t1`, `brainpoolP192r1` and `brainpoolP192t1`, which also join the `Brainpool` family
+  as the eight longer ones were. The ANSI X9.63 spellings (`ansip160r1`, `ansit163k1`, ...) are aliases.
+  `bits` of each is the field size, the number in the name (the field degree `m` on a binary-field
+  curve), never the bit length of the group order.
+
+### Changed
+
+- A finding on one of the new curves below 224 bits is now `deprecated` by `ClassifyClassical` (it was
+  `unassessed`, missing `curve`) and `disallowed` by the profiles that judge a curve, as P-192 already
+  was; `secp160r1` is no longer unknown beside P-192. `secp224k1` and the curves of 239 bits or more are
+  `acceptable` by size. Every name in the v1.4.0 corpus and in the earlier `curve-neighbours.txt` gets the
+  same `Classify`, `ClassifyClassical` and `Assess` result as before.
+
 ## [1.6.0] - 2026-12-08
 
 ### Added
