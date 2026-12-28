@@ -42,7 +42,7 @@ func TestEveryDHGroupSpellingResolves(t *testing.T) {
 	}
 }
 
-// The curve-bearing name shapes measured in the Earnie scan corpus
+// The curve-bearing name shapes measured in a real scan corpus
 // (19,937 assets, December 2026), plus the spellings detection rules emit
 // for the same curves in other libraries.
 func TestResolveCurveOnProducerNames(t *testing.T) {

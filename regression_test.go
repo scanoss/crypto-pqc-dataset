@@ -65,7 +65,7 @@ var lessAlarmingThanV140 = map[string]string{
 // No name becomes less alarming than v1.4.0 said, except the names listed
 // above. testdata/classify-v1.4.0.tsv holds v1.4.0's Classify output for
 // 11,134 algorithm names: every curated spelling, its compounds with other
-// spellings, and the names the Earnie scan corpus carries.
+// spellings, and the names a real scan corpus carries.
 func TestNoNameBecomesLessAlarmingThanV140(t *testing.T) {
 	f, err := os.Open("testdata/classify-v1.4.0.tsv")
 	if err != nil {
