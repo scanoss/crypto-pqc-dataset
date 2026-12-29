@@ -36,6 +36,7 @@ type suiteVocabulary struct {
 	Ignored            []string    `yaml:"ignored"`
 	OpenSSLModes       []string    `yaml:"openssl_modes"`
 	NotComponents      []string    `yaml:"not_components"`
+	Markers            []string    `yaml:"markers"`
 	Words              []suiteWord `yaml:"words"`
 	KeyExchanges       []string    `yaml:"key_exchanges"`
 	Keywords           []suiteWord `yaml:"keywords"`
@@ -44,6 +45,7 @@ type suiteVocabulary struct {
 type suiteWord struct {
 	Spelling string   `yaml:"spelling"`
 	Families []string `yaml:"families"`
+	Markers  []string `yaml:"markers"`
 }
 
 type tlsProtocol struct {
@@ -53,23 +55,25 @@ type tlsProtocol struct {
 
 // tlsData is tls.yaml, validated and indexed on normalized spellings.
 type tlsData struct {
-	prefixes, endings, protocolTypes, keyExchangeWords, ignored map[string]bool
-	opensslCiphers, opensslMACs, macs, keyedCiphers             map[string]bool
-	opensslModes, notComponents                                 map[string]bool
-	defaultKeyExchange                                          Family
-	words                                                       map[string]suiteWord
-	maxWords                                                    int
-	protocols                                                   map[string]string
-	protocolNames                                               []string
+	prefixes, endings, protocolTypes, keyExchangeWords, ignored, markers map[string]bool
+	opensslCiphers, opensslMACs, macs, keyedCiphers                      map[string]bool
+	opensslModes, notComponents                                          map[string]bool
+	defaultKeyExchange                                                   Family
+	words                                                                map[string]suiteWord
+	maxWords                                                             int
+	protocols                                                            map[string]string
+	protocolNames                                                        []string
 
 	// keywords are indexed as spelled: OpenSSL keywords are case-sensitive.
 	keywords     map[string]suiteWord
 	keyExchanges map[string]bool
 }
 
-// suitePart is one component of a cipher suite name: a family.
+// suitePart is one component of a cipher suite name: a family, or a marker
+// for a property that is no family (NULL encryption, export strength).
 type suitePart struct {
 	family Family
+	marker string
 	run    string
 }
 
@@ -94,7 +98,7 @@ func parseTLS(b []byte, d *dataset) (*tlsData, error) {
 	v := file.CipherSuites
 	t := &tlsData{
 		prefixes: normalizedSet(v.Prefixes), endings: normalizedSet(v.Endings), keyExchangeWords: normalizedSet(v.KeyExchangeWords), opensslCiphers: upperSet(v.OpenSSLCiphers), keyedCiphers: upperSet(v.KeyedCiphers), opensslMACs: upperSet(v.OpenSSLMACs), ignored: normalizedSet(v.Ignored),
-		protocolTypes: normalizedSet(v.ProtocolTypes), opensslModes: normalizedSet(v.OpenSSLModes), words: map[string]suiteWord{}, protocols: map[string]string{},
+		protocolTypes: normalizedSet(v.ProtocolTypes), opensslModes: normalizedSet(v.OpenSSLModes), markers: map[string]bool{}, words: map[string]suiteWord{}, protocols: map[string]string{},
 	}
 	if len(t.prefixes) == 0 || len(t.endings) == 0 || len(t.protocolTypes) == 0 {
 		return nil, fmt.Errorf("pqcdataset: tls: prefixes, endings and protocol_types are required")
@@ -104,6 +108,9 @@ func parseTLS(b []byte, d *dataset) (*tlsData, error) {
 	}
 	if t.notComponents, err = familySet(d, "not_components", v.NotComponents); err != nil {
 		return nil, err
+	}
+	for _, m := range v.Markers {
+		t.markers[m] = true
 	}
 	if !isFamilyName(d, v.DefaultKeyExchange) {
 		return nil, fmt.Errorf("pqcdataset: tls: default_key_exchange: unknown family %q", v.DefaultKeyExchange)
@@ -192,6 +199,11 @@ func (t *tlsData) addKeyword(d *dataset, w suiteWord) error {
 			return fmt.Errorf("pqcdataset: tls: keyword %q: unknown family %q", w.Spelling, f)
 		}
 	}
+	for _, m := range w.Markers {
+		if !t.markers[m] {
+			return fmt.Errorf("pqcdataset: tls: keyword %q: unknown marker %q", w.Spelling, m)
+		}
+	}
 	t.keywords[w.Spelling] = w
 	return nil
 }
@@ -208,6 +220,11 @@ func (t *tlsData) addWord(d *dataset, w suiteWord) error {
 	for _, f := range w.Families {
 		if !isFamilyName(d, f) {
 			return fmt.Errorf("pqcdataset: tls: word %q: unknown family %q (use the family name, not an alias)", w.Spelling, f)
+		}
+	}
+	for _, m := range w.Markers {
+		if !t.markers[m] {
+			return fmt.Errorf("pqcdataset: tls: word %q: unknown marker %q", w.Spelling, m)
 		}
 	}
 	t.words[token] = w
@@ -291,9 +308,9 @@ func (t *tlsData) opensslSpelling(p suitePart) bool {
 }
 
 // isCipher reports a bulk cipher component: a symmetric family that is no
-// MAC hash.
+// MAC hash, or NULL encryption.
 func (t *tlsData) isCipher(p suitePart) bool {
-	return p.family.Name != "" && p.family.PQCStatus == NotApplicable && !t.macs[p.family.Name]
+	return p.marker == "null-cipher" || (p.family.Name != "" && p.family.PQCStatus == NotApplicable && !t.macs[p.family.Name])
 }
 
 // startsWithKeyExchange reports an OpenSSL name that opens with its key
@@ -355,6 +372,9 @@ func (t *tlsData) longestRun(words []string, i, maxRun int) (parts []suitePart, 
 			for _, name := range w.Families {
 				f, _, _ := Resolve(name)
 				parts = append(parts, suitePart{family: f, run: run})
+			}
+			for _, m := range w.Markers {
+				parts = append(parts, suitePart{marker: m, run: run})
 			}
 			return parts, j, true
 		}

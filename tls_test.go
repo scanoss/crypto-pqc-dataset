@@ -94,14 +94,25 @@ func TestTLSCipherSuites(t *testing.T) {
 		{tlsSuiteFinding("AES256-SHA"), "RSA", Vulnerable, ClassicalDeprecated, "SHA-1", []Fact{FactKeyBits}},
 		{tlsSuiteFinding("DES-CBC3-SHA"), "RSA", Vulnerable, ClassicalDeprecated, "3DES", []Fact{FactKeyBits}},
 		{tlsSuiteFinding("RC4-MD5"), "RSA", Vulnerable, ClassicalBroken, "RC4", []Fact{FactKeyBits}},
+		{tlsSuiteFinding("NULL-SHA256"), "RSA", Vulnerable, ClassicalBroken, "null-cipher", []Fact{FactKeyBits}},
+		// A tie between broken components goes to the first in the name.
+		{tlsSuiteFinding("EXP-RC4-MD5"), "RSA", Vulnerable, ClassicalBroken, "export", []Fact{FactKeyBits}},
+		{tlsSuiteFinding("TLS_RSA_EXPORT_WITH_DES40_CBC_SHA"), "RSA", Vulnerable, ClassicalBroken, "export", []Fact{FactKeyBits}},
+		{tlsSuiteFinding("TLS_RSA_WITH_NULL_SHA"), "RSA", Vulnerable, ClassicalBroken, "null-cipher", []Fact{FactKeyBits}},
 		// A pre-shared key is no public-key algorithm.
 		{tlsSuiteFinding("PSK-AES128-CBC-SHA"), "AES", NotApplicable, ClassicalDeprecated, "SHA-1", nil},
 		{tlsSuiteFinding("TLS_PSK_WITH_AES_128_GCM_SHA256"), "AES", NotApplicable, ClassicalAcceptable, "AES", nil},
+		// An anonymous suite authenticates no peer.
+		{tlsSuiteFinding("TLS_DH_anon_WITH_AES_128_CBC_SHA"), "DH", Vulnerable, ClassicalBroken, "anonymous", []Fact{FactKeyBits}},
+		{tlsSuiteFinding("TLS_ECDH_anon_WITH_AES_256_CBC_SHA"), "ECDH", Vulnerable, ClassicalBroken, "anonymous", []Fact{FactCurve}},
+		{tlsSuiteFinding("ADH-AES256-GCM-SHA384"), "DH", Vulnerable, ClassicalBroken, "anonymous", []Fact{FactKeyBits}},
+		{tlsSuiteFinding("AECDH-AES128-SHA"), "ECDH", Vulnerable, ClassicalBroken, "anonymous", []Fact{FactCurve}},
 		// SSLv2-era OpenSSL names are RSA key transport too.
 		{tlsSuiteFinding("RC2-CBC-MD5"), "RSA", Vulnerable, ClassicalBroken, "RC2", []Fact{FactKeyBits}},
 		{tlsSuiteFinding("DES-CBC3-MD5"), "RSA", Vulnerable, ClassicalDeprecated, "3DES", []Fact{FactKeyBits}},
 		{tlsSuiteFinding("RC4-64-MD5"), "RSA", Vulnerable, ClassicalBroken, "RC4", []Fact{FactKeyBits}},
 		{tlsSuiteFinding("IDEA-CBC-MD5"), "RSA", Vulnerable, ClassicalDeprecated, "IDEA", []Fact{FactKeyBits}},
+		{tlsSuiteFinding("EXP-RC2-CBC-MD5"), "RSA", Vulnerable, ClassicalBroken, "export", []Fact{FactKeyBits}},
 		{tlsSuiteFinding("AES128-CCM8"), "RSA", Vulnerable, ClassicalUnassessed, "RSA", []Fact{FactKeyBits}},
 		// SRP spells the cipher size apart.
 		{tlsSuiteFinding("SRP-AES-256-CBC-SHA"), "SRP", Vulnerable, ClassicalDeprecated, "SHA-1", nil},
@@ -115,7 +126,7 @@ func TestTLSCipherSuites(t *testing.T) {
 // OpenSSL cipher-string keywords and other names that are no single suite
 // stay unassessed.
 func TestTLSCipherStringKeywordsStayUnassessed(t *testing.T) {
-	for _, name := range []string{"HIGH", "!aNULL", "DEFAULT", "@SECLEVEL=2", "@STRENGTH", "ALL:!COMPLEMENTOFDEFAULT", "MEDIUM", "LOW", "aNULL", "-kRSA", "AESGCM", "TLS_FALLBACK_SCSV", "TLS_EMPTY_RENEGOTIATION_INFO_SCSV"} {
+	for _, name := range []string{"HIGH", "!aNULL", "DEFAULT", "@SECLEVEL=2", "@STRENGTH", "ALL:!COMPLEMENTOFDEFAULT", "MEDIUM", "LOW", "COMPLEMENTOFDEFAULT", "-kRSA", "AESGCM", "TLS_FALLBACK_SCSV", "TLS_EMPTY_RENEGOTIATION_INFO_SCSV"} {
 		m := tlsSuiteFinding(name)
 		if f, ok := Classify(m); ok {
 			t.Errorf("Classify(%q) = %s %s; want unassessed", name, f.Name, f.PQCStatus)
@@ -149,6 +160,21 @@ func TestTLSChaCha20Reason(t *testing.T) {
 	}
 }
 
+// Export suites cite the attacks that break them, not only the BCP.
+func TestTLSExportCitesTheAttacks(t *testing.T) {
+	a, _ := ClassifyClassical(tlsSuiteFinding("EXP-RC4-MD5"))
+	docs := make([]string, 0, len(a.Citations))
+	for _, c := range a.Citations {
+		docs = append(docs, c.Document)
+	}
+	all := strings.Join(docs, "|")
+	for _, want := range []string{"CVE-2015-0204", "CVE-2015-4000", "RFC 9325"} {
+		if !strings.Contains(all, want) {
+			t.Errorf("export citations %q lack %s", all, want)
+		}
+	}
+}
+
 // Signature names keep their compound reading; their classical status needs
 // the key size or curve, which the name does not state.
 func TestTLSSignatureAlgorithmNames(t *testing.T) {
@@ -159,17 +185,22 @@ func TestTLSSignatureAlgorithmNames(t *testing.T) {
 	})
 }
 
-// Every protocol in tls.yaml has a classical rule, or is listed here with
-// why not.
+// Every protocol and marker in tls.yaml has a classical rule, or is listed
+// here with why not.
 func TestEveryTLSComponentIsClassicallyReviewed(t *testing.T) {
 	unreviewed := map[string]string{}
 	named := map[string]bool{}
 	for _, r := range mustClassical().Rules {
-		for _, n := range r.Protocols {
+		for _, n := range append(slices.Clone(r.Protocols), r.Markers...) {
 			named[n] = true
 		}
 	}
-	for _, n := range mustTLS().protocolNames {
+	tls := mustTLS()
+	all := slices.Clone(tls.protocolNames)
+	for m := range tls.markers {
+		all = append(all, m)
+	}
+	for _, n := range all {
 		if _, listed := unreviewed[n]; named[n] == listed {
 			t.Errorf("%s: has a classical rule %v, listed as unreviewed %v; want exactly one", n, named[n], listed)
 		}
@@ -178,11 +209,12 @@ func TestEveryTLSComponentIsClassicallyReviewed(t *testing.T) {
 
 // Loading rejects a tls.yaml an edit could get wrong.
 func TestTLSRejectsBadYAML(t *testing.T) {
-	base := "cipher_suites:\n  prefixes: [TLS]\n  endings: [SHA]\n  protocol_types: [tls]\n  default_key_exchange: RSA\n"
+	base := "cipher_suites:\n  prefixes: [TLS]\n  endings: [SHA]\n  protocol_types: [tls]\n  default_key_exchange: RSA\n  markers: [m]\n"
 	for name, doc := range map[string]string{
 		"unknown key":         base + "  color: red\n",
 		"unknown family":      base + "  words:\n    - {spelling: X, families: [RSAX]}\n",
 		"alias, not family":   base + "  words:\n    - {spelling: X, families: [ECDHE]}\n",
+		"unknown marker":      base + "  words:\n    - {spelling: X, markers: [n]}\n",
 		"word twice":          base + "  words:\n    - {spelling: X}\n    - {spelling: x}\n",
 		"unknown default":     strings.Replace(base, "RSA", "RSAX", 1),
 		"no prefixes":         strings.Replace(base, "[TLS]", "[]", 1),
@@ -200,6 +232,7 @@ func TestTLSRejectsBadYAML(t *testing.T) {
 	head := "sources:\n  s: {document: D, url: \"https://example.org\"}\nrules:\n"
 	for name, doc := range map[string]string{
 		"unknown protocol":     head + "  - {protocols: [TLS 9.9], status: broken, reason: r, citations: [{source: s}]}\n",
+		"unknown marker":       head + "  - {markers: [nope], status: broken, reason: r, citations: [{source: s}]}\n",
 		"family and protocol":  head + "  - {families: [MD5], protocols: [TLS 1.0], status: broken, reason: r, citations: [{source: s}]}\n",
 		"protocol, conditions": head + "  - {protocols: [TLS 1.0], min_key_bits: 2048, status: broken, reason: r, citations: [{source: s}]}\n",
 	} {
@@ -354,6 +387,13 @@ func TestTLSClassicalReadsEveryCipherListEntry(t *testing.T) {
 	})
 }
 
+func TestFFDHEGroupIsAKeyExchange(t *testing.T) {
+	f, ok := Classify(map[string]string{"assetType": "algorithm", "algorithmPrimitive": "key-agree", "algorithmName": "ffdhe2048"})
+	if !ok || f.PQCStatus != Vulnerable {
+		t.Errorf("ffdhe2048 = %s %v", f.Name, f.PQCStatus)
+	}
+}
+
 // A protocol version stands for the finding only when it names no algorithm: an unknown or
 // unsplit name beside it stays unassessed, and a group beside it decides.
 func TestProtocolVersionBesideAName(t *testing.T) {
@@ -428,7 +468,7 @@ func TestProtocolVersionHidesNoField(t *testing.T) {
 // On a tie a family beats a protocol version, also when Classify gives none.
 func TestProtocolVersionTieGoesToTheFamily(t *testing.T) {
 	m := md("algorithmName", "ffdhe2048", "protocolType", "tls", "protocolVersion", "1.3")
-	dh, _ := ClassifyClassical(md("algorithmName", "ffdhe2048", "protocolType", "tls"))
+	dh, _ := ClassifyClassical(md("algorithmName", "ffdhe2048", "algorithmPrimitive", "key-agree"))
 	if a, _ := ClassifyClassical(m); a.Status != ClassicalAcceptable || a.Family != "DH" || a.Component != "" || a.Reason != dh.Reason {
 		t.Errorf("%v: %s %q %q (%s); want acceptable by DH (%s)", m, a.Status, a.Family, a.Component, a.Reason, dh.Reason)
 	}
@@ -493,6 +533,29 @@ func TestSwitchedOffEntriesInANameList(t *testing.T) {
 	}
 }
 
+// The key-agreement fallback resolves only the ffdhe groups.
+func TestKeyAgreementFallbackIsFFDHEOnly(t *testing.T) {
+	for _, name := range []string{"brainpoolP256r1tls13", "curveSM2", "curveSM2MLKEM768"} {
+		if f, ok := Classify(md("assetType", "algorithm", "algorithmPrimitive", "key-agree", "algorithmName", name)); ok {
+			t.Errorf("%s: classified as %s; want unassessed", name, f.Name)
+		}
+	}
+	for _, name := range []string{"ffdhe2048", "ffdhe3072", "ffdhe4096", "ffdhe6144", "ffdhe8192"} {
+		if f, ok := Classify(md("algorithmPrimitive", "key-agree", "algorithmName", name)); !ok || f.Name != "DH" {
+			t.Errorf("%s: %s %v; want DH", name, f.Name, ok)
+		}
+	}
+}
+
+// A suite in the cipher list is judged by all its components and properties,
+// beside a TLS 1.3 suite.
+func TestTLSClassicalJudgesEverySuiteProperty(t *testing.T) {
+	checkTLS(t, []tlsCase{
+		{md("protocolType", "tls", "algorithmName", "TLS_AES_256_GCM_SHA384", "protocolCipherSuites", "TLS_RSA_WITH_NULL_SHA"), "RSA", Vulnerable, ClassicalBroken, "null-cipher", []Fact{FactKeyBits}},
+		{md("protocolType", "tls", "algorithmName", "TLS_CHACHA20_POLY1305_SHA256", "protocolCipherSuites", "EXP-RC4-MD5", "protocolVersion", "1.3"), "RSA", Vulnerable, ClassicalBroken, "export", []Fact{FactKeyBits}},
+	})
+}
+
 // Beside a protocol version, a broken suite in the cipher list still decides; a
 // word that is no suite leaves the version's status as a floor, missing identity.
 func TestProtocolVersionBesideACipherList(t *testing.T) {
@@ -528,6 +591,23 @@ func TestProtocolVersionAloneAgrees(t *testing.T) {
 		_, _ = MigrationPriority(finding, mig, ReachabilityReachable)
 		if c, cok := ClassifyClassical(m); !cok || c.Status == ClassicalUnassessed {
 			t.Errorf("%s: classical %s %v; want a status", name, c.Status, cok)
+		}
+	}
+}
+
+// The ffdhe key-agreement fallback reads algorithmPrimitive as every other
+// field is read: case and surrounding space do not matter.
+func TestFFDHEKeyAgreePrimitiveIsNormalized(t *testing.T) {
+	for _, primitive := range []string{"Key-Agree", " key-agree", "KEY-AGREE "} {
+		m := md("algorithmPrimitive", primitive, "algorithmName", "ffdhe2048")
+		if f, ok := Classify(m); !ok || f.Name != "DH" || f.PQCStatus != Vulnerable {
+			t.Errorf("%q: Classify = %s %s %v; want DH vulnerable", primitive, f.Name, f.PQCStatus, ok)
+		}
+		if c, ok := ClassifyClassical(m); !ok || c.Family != "DH" {
+			t.Errorf("%q: classical %s %q %v; want judged by DH", primitive, c.Status, c.Family, ok)
+		}
+		if a, ok := AssetFromMetadata(m); !ok || a.Family.Name != "DH" {
+			t.Errorf("%q: AssetFromMetadata = %s %v; want DH", primitive, a.Family.Name, ok)
 		}
 	}
 }
@@ -749,6 +829,8 @@ func TestTLSSingleEntryResults(t *testing.T) {
 		{suites("RC4-SHA"), "RSA", Vulnerable, ClassicalBroken, "RC4", []Fact{FactKeyBits}},
 		{suites("AES128-SHA"), "RSA", Vulnerable, ClassicalDeprecated, "SHA-1", []Fact{FactKeyBits}},
 		{suites("TLSv1.2"), "", Unassessed, ClassicalUnassessed, "", []Fact{FactIdentity}},
+		{suites("eNULL"), "", Unassessed, ClassicalBroken, "null-cipher", []Fact{FactIdentity}},
+		{suites("aNULL"), "", Unassessed, ClassicalBroken, "anonymous", []Fact{FactIdentity}},
 		{md("protocolType", "tls", "protocolVersion", "SSL 3.0"), "", Unassessed, ClassicalBroken, "SSL 3.0", nil},
 		{md("protocolType", "tls", "protocolVersion", "TLS 1.0"), "", Unassessed, ClassicalDeprecated, "TLS 1.0", nil},
 		{md("protocolType", "tls", "algorithmName", "X25519MLKEM768", "protocolVersion", "1.3"), "X25519MLKEM768", Hybrid, ClassicalAcceptable, "X25519MLKEM768", nil},
@@ -757,6 +839,7 @@ func TestTLSSingleEntryResults(t *testing.T) {
 		{md("protocolType", "tls", "protocolName", "SSL", "protocolVersion", "2.0"), "", Unassessed, ClassicalBroken, "SSL 2.0", nil},
 		{md("protocolType", "tls", "protocolName", "TLS", "protocolVersion", "1.0"), "", Unassessed, ClassicalDeprecated, "TLS 1.0", nil},
 		{md("protocolType", "tls", "protocolName", "DTLS", "protocolVersion", "1.0"), "", Unassessed, ClassicalDeprecated, "DTLS 1.0", nil},
+		{suites("TLS_NULL_WITH_NULL_NULL"), "", Unassessed, ClassicalBroken, "null-cipher", nil},
 	})
 }
 
@@ -915,4 +998,24 @@ func TestTLSVersionNumberInAName(t *testing.T) {
 			t.Errorf("ClassifyClassical(%v) = %q %q %v", m, c.Status, c.Component, ok)
 		}
 	}
+}
+
+// OpenSSL keywords for NULL, anonymous and export suites enable them, so they
+// are broken; switched off they are skipped.
+func TestTLSBrokenSuiteKeywords(t *testing.T) {
+	suites := func(v string) map[string]string { return md("protocolType", "tls", "protocolCipherSuites", v) }
+	cases := make([]tlsCase, 0, 12)
+	for keyword, marker := range map[string]string{
+		"eNULL": "null-cipher", "NULL": "null-cipher", "COMPLEMENTOFALL": "null-cipher",
+		"aNULL": "anonymous", "EXPORT": "export", "EXP": "export",
+	} {
+		cases = append(cases, tlsCase{suites(keyword), "", Unassessed, ClassicalBroken, marker, []Fact{FactIdentity}})
+	}
+	cases = append(cases,
+		tlsCase{suites("ADH"), "DH", Vulnerable, ClassicalBroken, "anonymous", []Fact{FactKeyBits, FactIdentity}},
+		tlsCase{suites("AECDH"), "ECDH", Vulnerable, ClassicalBroken, "anonymous", []Fact{FactCurve, FactIdentity}},
+		tlsCase{suites("aNULL+EECDH"), "ECDH", Vulnerable, ClassicalBroken, "anonymous", []Fact{FactCurve, FactIdentity}},
+		tlsCase{suites("!aNULL:-eNULL:!EXP"), "", Unassessed, ClassicalUnassessed, "", nil},
+	)
+	checkTLS(t, cases)
 }
