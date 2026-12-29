@@ -125,6 +125,20 @@ riskiest part, so the hash never hides the public-key algorithm:
 
 `Hybrid` is the row for a classical and a post-quantum pair that no curated row names.
 
+### TLS cipher suites
+
+`IsTLSSuite(name)` reports whether a name is a whole suite, not a fragment such as `ECDHE-RSA`. A
+name is a suite only when every word is a component (key exchange, authentication, cipher, MAC
+hash), it names a cipher, and it ends with its MAC hash or AEAD word, so OpenSSL cipher-string
+keywords (`HIGH`, `DEFAULT`, `!aNULL`, `@SECLEVEL=2`) are no suites.
+
+OpenSSL names its suites key exchange first and leaves it out for RSA key transport, so an OpenSSL
+name that opens with no key exchange is RSA. That reading holds only when every cipher and MAC is
+spelled as OpenSSL spells its own (`AES128`, `DES-CBC3`, `RC4-64`, `SHA256`): `AES-256-GCM` or
+`Serpent-CBC-SHA256` is no OpenSSL suite. [`tls.yaml`](tls.yaml) lists the OpenSSL cipher and MAC
+spellings that let a name with no key exchange be read as RSA key transport, and the words a suite
+spells differently from a family (`DSS`, `EDH`).
+
 A finding stays `unassessed` when its algorithm is only known at runtime (a name read from
 configuration, a key in a hardware module) or the dataset does not curate it yet. HPKE is
 `unassessed` on purpose: its status depends on the KEM it uses.
@@ -382,6 +396,10 @@ classified. That vocabulary, in `testdata/cyclonedx-1.7-algorithm-families.txt`,
 
 The classical status reads [`classical.yaml`](classical.yaml), described in
 [Changing the classical rules](#changing-the-classical-rules).
+
+Cipher suites read [`tls.yaml`](tls.yaml): the suite prefixes, endings and words, and the OpenSSL
+cipher and MAC spellings that let a name with no key exchange be read as RSA key transport. Loading
+fails on an unknown key or family and a word listed twice.
 
 The migration path reads [`migration.yaml`](migration.yaml): the path for a known primitive and
 operation, cited key and signature sizes, and the rule set's libraries that implement JOSE/JWT,

@@ -1,0 +1,42 @@
+# Copyright (c) 2026 SCANOSS
+# SPDX-License-Identifier: MIT
+#
+# TLS cipher suite vocabulary: each component of a suite name resolves to a
+# family in dataset.yaml. The format is described in README.md.
+cipher_suites:
+  # The first word of an IANA name ("TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256").
+  prefixes: [TLS, SSL]
+  # A suite name ends with its MAC or hash, or with its AEAD construction.
+  # Other cipher-string words (HIGH, DEFAULT, !aNULL) never end this way.
+  endings: [SHA, SHA256, SHA384, MD5, POLY1305, CCM, CCM8]
+  # An OpenSSL name with no key exchange is RSA key transport ("AES256-SHA"), but
+  # only with OpenSSL's own cipher and MAC spellings, so "AES-256-GCM" is no suite.
+  default_key_exchange: RSA
+  openssl_ciphers: [AES128, AES256, CAMELLIA128, CAMELLIA256, ARIA128, ARIA256, SEED, IDEA, DES,
+    DES-CBC3, RC4, RC4-64, RC2, CHACHA20-POLY1305,
+    # The SRP suites spell the size apart ("SRP-AES-256-CBC-SHA", "SRP-3DES-EDE-CBC-SHA").
+    AES-128, AES-256, 3DES]
+  # Ciphers OpenSSL names only after a key exchange ("ECDHE-RSA-CHACHA20-POLY1305",
+  # "SRP-AES-256-CBC-SHA"): without one the name is no suite, not RSA.
+  keyed_ciphers: [CHACHA20-POLY1305, AES-128, AES-256, 3DES]
+  openssl_macs: [SHA, SHA256, SHA384, MD5]
+  # Key exchanges with no public key, which open an OpenSSL name ("PSK-AES128-CBC-SHA").
+  key_exchange_words: [PSK]
+  # The hashes a suite names as its MAC or PRF hash; a suite also names a cipher.
+  macs: [MD5, SHA-1, SHA-2]
+  # Words that name nothing on their own: "WITH" splits key exchange from
+  # cipher, "EDE" belongs to 3DES_EDE.
+  ignored: [WITH, EDE, CCM8]
+  # The only words an OpenSSL name holds besides its components: it glues a
+  # key size to its cipher ("AES128") and names no padding.
+  openssl_modes: [GCM, CCM, CCM8, CBC, EDE]
+  # A suite names its MAC by the hash alone, so a name that spells one of
+  # these is no suite.
+  not_components: [HMAC]
+  # Suite spellings that are no family spelling, longest run first.
+  words:
+    - {spelling: DSS, families: [DSA]}
+    - {spelling: EDH, families: [DH]}
+    - {spelling: DES-CBC3, families: [3DES]}
+    - {spelling: RC4-64, families: [RC4]}
+    - {spelling: PSK}
