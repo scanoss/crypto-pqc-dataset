@@ -1,0 +1,287 @@
+// Copyright (c) 2026 SCANOSS
+// SPDX-License-Identifier: MIT
+
+package pqcdataset
+
+import (
+	"slices"
+	"strings"
+	"unicode"
+)
+
+// A TLS finding is read once, by readTLS, into parts that Classify and
+// AssetFromMetadata both judge.
+
+// tlsFields are the fields readTLS reads, in the order a tie is decided.
+var tlsFields = append(slices.Clone(familySources), "protocolCipherSuites")
+
+// pqcRank orders PQC statuses from least to most favorable: a TLS finding is
+// as good as its worst part.
+var pqcRank = map[Status]int{Vulnerable: 0, Unassessed: 1, Hybrid: 2, Safe: 3, NotApplicable: 4}
+
+// isTLSFinding reports a protocolType of tls, ssl or dtls or, with none, a
+// cipher list or an IANA suite in algorithmName.
+func isTLSFinding(metadata map[string]string) bool {
+	t := mustTLS()
+	if protocol := normalize(metadata["protocolType"]); protocol != "" {
+		return t.protocolTypes[protocol]
+	}
+	if strings.TrimSpace(metadata["protocolCipherSuites"]) != "" {
+		return true
+	}
+	spellsTLS := func(entry string) bool {
+		_, suite := t.parseSuite(entry, false)
+		return suite
+	}
+	return slices.ContainsFunc(listEntries(metadata["algorithmName"]), spellsTLS)
+}
+
+// listEntries splits a field the one way every TLS field is split.
+func listEntries(v string) []string {
+	return strings.FieldsFunc(v, isListSeparator)
+}
+
+func isListSeparator(r rune) bool {
+	return strings.ContainsRune(":,;", r) || unicode.IsSpace(r)
+}
+
+// tlsPart is one entry of one field of a TLS finding and what it is.
+type tlsPart struct {
+	field, spelling string
+	reading         tlsReading
+}
+
+// tlsReading is what a part is: one of the reading types below.
+type tlsReading interface{ isTLSReading() }
+
+// algorithmReading is an algorithm name and its parts; selects marks a
+// cipher-list entry that is no whole suite ("RC4"), never better than unassessed.
+type algorithmReading struct {
+	parts   []classicalPart
+	selects bool
+}
+
+// suiteReading is a whole cipher suite and its components; noKeyExchange
+// marks a TLS 1.3 suite, which leaves the key exchange to the groups.
+type suiteReading struct {
+	components    []suitePart
+	noKeyExchange bool
+}
+
+// unknownReading is an entry that spells nothing known ("HIGH", "DEFAULT").
+type unknownReading struct{}
+
+func (algorithmReading) isTLSReading() {}
+func (suiteReading) isTLSReading()     {}
+func (unknownReading) isTLSReading()   {}
+
+// readTLS reads every TLS field into parts, in tlsFields order; an entry is
+// read the same way whatever field holds it.
+func readTLS(metadata map[string]string) []tlsPart {
+	keyed := classicalKeyed[strings.ToLower(strings.TrimSpace(metadata["algorithmPrimitive"]))]
+	var parts []tlsPart
+	for _, field := range tlsFields {
+		for _, entry := range listEntries(metadata[field]) {
+			parts = append(parts, tlsPart{field: field, spelling: entry, reading: readEntry(entry, field, keyed)})
+		}
+	}
+	return parts
+}
+
+func readEntry(entry, field string, keyed bool) tlsReading {
+	t := mustTLS()
+	if suite, ok := t.parseSuite(entry, true); ok {
+		return suiteReading{components: suite, noKeyExchange: t.namesNoKeyExchange(entry)}
+	}
+	parts := partsOfName(entry, keyed, mustClassical())
+	if !slices.ContainsFunc(parts, func(p classicalPart) bool { return p.family.Name != "" }) {
+		// A TLS group the dataset has no family spelling for ("brainpoolP256r1tls13").
+		f, ok := ResolveTLSGroup(entry)
+		if !ok {
+			return unknownReading{}
+		}
+		parts = []classicalPart{{family: f, run: entry, keyed: keyed}}
+	}
+	parts = slices.DeleteFunc(parts, func(p classicalPart) bool { return isParameterWord(p.unknown) })
+	return algorithmReading{parts: parts, selects: field == "protocolCipherSuites"}
+}
+
+// namesNoKeyExchange reports an IANA suite with no WITH, which splits the key
+// exchange from the cipher: a TLS 1.3 suite ("TLS_AES_128_GCM_SHA256").
+func (t *tlsData) namesNoKeyExchange(suite string) bool {
+	return ianaSuite.MatchString(suite) && !slices.ContainsFunc(strings.Split(suite, "_"), func(w string) bool { return normalize(w) == "WITH" })
+}
+
+// keyExchange reports whether the part states the connection's key exchange
+// and whether it is one that names none (a TLS 1.3 suite, a cipher or hash alone).
+func (p *tlsPart) keyExchange() (states, namesNone bool) {
+	t := mustTLS()
+	switch r := p.reading.(type) {
+	case suiteReading:
+		return !r.noKeyExchange, r.noKeyExchange
+	case algorithmReading:
+		states = slices.ContainsFunc(r.parts, func(c classicalPart) bool {
+			return c.family.PQCStatus == Vulnerable || t.keyExchanges[c.family.Name]
+		})
+		symmetric := len(r.parts) > 0 && !slices.ContainsFunc(r.parts, func(c classicalPart) bool {
+			return c.family.Name == "" || c.family.PQCStatus != NotApplicable
+		})
+		return states, symmetric
+	}
+	return false, false
+}
+
+// isParameterWord reports a word beside a named algorithm that is its size,
+// version or RSA padding ("RC4-128", "RSA-PKCS1-v1.5-SHA-1"), not an unknown algorithm.
+func isParameterWord(w string) bool {
+	w = normalize(w)
+	return isNumber(w) || (len(w) > 1 && w[0] == 'V' && isNumber(w[1:])) || w == "PKCS1" || w == "PSS" || w == "OAEP"
+}
+
+// pqc judges the part alone; judged is false for a reading it does not know.
+func (p *tlsPart) pqc() (f Family, status Status, judged bool) {
+	switch r := p.reading.(type) {
+	case algorithmReading:
+		found := make([]Family, 0, len(r.parts))
+		unknown := r.selects
+		for i := range r.parts {
+			if r.parts[i].family.Name == "" {
+				unknown = true
+			} else {
+				found = append(found, r.parts[i].family)
+			}
+		}
+		f, status = worstFamily(found, unknown)
+		return f, status, true
+	case suiteReading:
+		found := make([]Family, 0, len(r.components))
+		for i := range r.components {
+			if r.components[i].family.Name != "" {
+				found = append(found, r.components[i].family)
+			}
+		}
+		f, status = worstFamily(found, false)
+		return f, status, true
+	case unknownReading:
+		return Family{}, Unassessed, true
+	}
+	return Family{}, "", false
+}
+
+// worstFamily judges one entry: classical beside post-quantum is a hybrid,
+// otherwise the worst decides; an unknown word caps it at unassessed.
+func worstFamily(found []Family, unknown bool) (Family, Status) {
+	hasStatus := func(s Status) bool {
+		return slices.ContainsFunc(found, func(f Family) bool { return f.PQCStatus == s })
+	}
+	if !unknown && hasStatus(Vulnerable) && hasStatus(Safe) {
+		if h, _, ok := Resolve(hybridFamily); ok {
+			return h, Hybrid
+		}
+	}
+	worst := -1
+	for i := range found {
+		if worst < 0 || pqcRank[found[i].PQCStatus] < pqcRank[found[worst].PQCStatus] {
+			worst = i
+		}
+	}
+	if worst < 0 || (unknown && pqcRank[found[worst].PQCStatus] > pqcRank[Unassessed]) {
+		return Family{}, Unassessed
+	}
+	return found[worst], found[worst].PQCStatus
+}
+
+// classifyTLS is Classify for a TLS finding.
+func classifyTLS(metadata map[string]string) (Family, bool) {
+	return classifyTLSParts(metadata, readTLS(metadata))
+}
+
+// classifyTLSParts gives the worst part, the first in tlsFields order on a
+// tie; a part that names no key exchange floors it at unassessed.
+func classifyTLSParts(metadata map[string]string, parts []tlsPart) (worst Family, ok bool) {
+	status := Status("")
+	rank := 0
+	stated, unstated := false, false
+	for i := range parts {
+		f, s, judged := parts[i].pqc()
+		if !judged {
+			continue
+		}
+		states, namesNone := parts[i].keyExchange()
+		stated, unstated = stated || states, unstated || namesNone
+		if r := pqcRank[s]; status == "" || r < rank {
+			worst, status, rank = f, s, r
+		}
+	}
+	if status == "" || status == Unassessed || (unstated && !stated) {
+		return Family{}, false
+	}
+	if classical, _, found := Resolve(metadata["classicalAlgorithm"]); found && status == Safe && classical.PQCStatus == Vulnerable {
+		return combine([]Family{worst, classical}, false)
+	}
+	return worst, true
+}
+
+// tlsAsset is AssetFromMetadata for a TLS finding read into parts: Classify's
+// family, with every other algorithm a part names as a part of the asset.
+func tlsAsset(metadata map[string]string, parts []tlsPart) (Asset, bool) {
+	f, ok := classifyTLSParts(metadata, parts)
+	if !ok {
+		return Asset{}, false
+	}
+	a := assetFor(metadata, f)
+	for i := range parts {
+		for _, g := range familiesOf(parts[i].reading) {
+			if g.Name != f.Name && g.PQCStatus != NotApplicable &&
+				!slices.ContainsFunc(a.Parts, func(p Asset) bool { return p.Family.Name == g.Name }) {
+				a.Parts = append(a.Parts, Asset{Family: g, Name: parts[i].spelling})
+			}
+		}
+	}
+	a.doubt = approvalDoubt(metadata, a)
+	if a.doubt == "" && !oneAlgorithm(parts) {
+		a.doubt = "a TLS finding that names a suite, a cipher selector, an unknown word or more than one algorithm"
+	}
+	return a, true
+}
+
+func familiesOf(r tlsReading) []Family {
+	var out []Family
+	switch r := r.(type) {
+	case algorithmReading:
+		for i := range r.parts {
+			if r.parts[i].family.Name != "" {
+				out = append(out, r.parts[i].family)
+			}
+		}
+	case suiteReading:
+		for i := range r.components {
+			if r.components[i].family.Name != "" {
+				out = append(out, r.components[i].family)
+			}
+		}
+	}
+	return out
+}
+
+// oneAlgorithm reports parts that are algorithm names of one family with no
+// unknown word.
+func oneAlgorithm(parts []tlsPart) bool {
+	var families []string
+	for i := range parts {
+		switch r := parts[i].reading.(type) {
+		case algorithmReading:
+			if r.selects || slices.ContainsFunc(r.parts, func(p classicalPart) bool { return p.family.Name == "" }) {
+				return false
+			}
+			for j := range r.parts {
+				if !slices.Contains(families, r.parts[j].family.Name) {
+					families = append(families, r.parts[j].family.Name)
+				}
+			}
+		case suiteReading, unknownReading:
+			return false
+		}
+	}
+	return len(families) == 1
+}

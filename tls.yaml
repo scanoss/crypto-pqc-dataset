@@ -9,6 +9,9 @@ cipher_suites:
   # A suite name ends with its MAC or hash, or with its AEAD construction.
   # Other cipher-string words (HIGH, DEFAULT, !aNULL) never end this way.
   endings: [SHA, SHA256, SHA384, MD5, POLY1305, CCM, CCM8]
+  # The OpenSSL form is read only in a TLS finding: a protocolType listed here or,
+  # with none, protocolCipherSuites or an IANA suite in algorithmName.
+  protocol_types: [tls, ssl, dtls]
   # An OpenSSL name with no key exchange is RSA key transport ("AES256-SHA"), but
   # only with OpenSSL's own cipher and MAC spellings, so "AES-256-GCM" is no suite.
   default_key_exchange: RSA
@@ -40,3 +43,7 @@ cipher_suites:
     - {spelling: DES-CBC3, families: [3DES]}
     - {spelling: RC4-64, families: [RC4]}
     - {spelling: PSK}
+  # The families besides a vulnerable one that state a key exchange; a TLS
+  # 1.3 suite beside none of them is unassessed, since it names none.
+  key_exchanges: [ML-KEM, FrodoKEM, HQC, BIKE, NTRU, SABER, NewHope, McEliece,
+    X25519MLKEM768, SecP256r1MLKEM768, SecP384r1MLKEM1024, X-Wing, Composite-ML-KEM]

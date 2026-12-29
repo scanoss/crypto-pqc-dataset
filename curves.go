@@ -117,7 +117,7 @@ func ResolveCurve(spelling string) (Curve, bool) {
 	if i, ok := d.curves.index[normalize(spelling)]; ok {
 		return d.curves.rows[i].clone(), true
 	}
-	if f, ok := Classify(map[string]string{"algorithmName": spelling}); ok && !mayHaveCurve(f) {
+	if f, ok := classifyFields(map[string]string{"algorithmName": spelling}); ok && !mayHaveCurve(f) {
 		return Curve{}, false
 	}
 	found, _, _ := d.curveRuns(splitName(spelling))
@@ -138,7 +138,7 @@ func (d *dataset) curvesNamed(name string, f Family) (curves []string, ok bool) 
 	}
 	plain, hybrids, _ := d.curveRuns(splitName(name))
 	if len(plain) > 0 {
-		if named, classified := Classify(map[string]string{"algorithmName": name}); classified && !mayHaveCurve(named) {
+		if named, classified := classifyFields(map[string]string{"algorithmName": name}); classified && !mayHaveCurve(named) {
 			return nil, false
 		}
 	}

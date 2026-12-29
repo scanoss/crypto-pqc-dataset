@@ -145,6 +145,14 @@ var (
 // and 255 on X25519; that field gives the parameter of a post-quantum family
 // only.
 func AssetFromMetadata(metadata map[string]string) (Asset, bool) {
+	if isTLSFinding(metadata) {
+		return tlsAsset(metadata, readTLS(metadata))
+	}
+	return fieldsAsset(metadata)
+}
+
+// fieldsAsset is AssetFromMetadata for a finding that is no TLS finding.
+func fieldsAsset(metadata map[string]string) (Asset, bool) {
 	a, ok := assetOf(metadata)
 	if !ok {
 		return Asset{}, false
@@ -192,6 +200,11 @@ func assetOf(metadata map[string]string) (Asset, bool) {
 	if !ok {
 		return Asset{}, false
 	}
+	return assetFor(metadata, f), true
+}
+
+// assetFor builds the asset of family f with the facts its own fields state.
+func assetFor(metadata map[string]string, f Family) Asset {
 	a := Asset{Family: f, Name: metadata["algorithmName"]}
 	if classical, _, found := Resolve(metadata["classicalAlgorithm"]); found && f.PQCStatus == Hybrid {
 		a.Classical = classical
@@ -201,7 +214,7 @@ func assetOf(metadata map[string]string) (Asset, bool) {
 		own[key] = metadata[key]
 	}
 	if o, found := familyOf(own); !found || o.Name != f.Name {
-		return a, true // the family is another asset's, so no fact here is about it
+		return a // the family is another asset's, so no fact here is about it
 	}
 	a.Curve = curveOf(metadata, f)
 	a.DHGroup, a.KeyBits = sizeOf(metadata, f)
@@ -211,13 +224,13 @@ func assetOf(metadata map[string]string) (Asset, bool) {
 		// says otherwise is a disagreement; alone it is no size ("RSA-OAEP-256").
 		a.DHGroup, a.KeyBits = DHGroup{}, 0
 	}
-	return a, true
+	return a
 }
 
-// familyOf is Classify, or DH when a field names a finite-field group
-// ("ffdhe3072") and no family spelling says what it is.
+// familyOf is Classify read as no TLS finding, or DH when a field names a
+// finite-field group ("ffdhe3072") and no family spelling says what it is.
 func familyOf(metadata map[string]string) (Family, bool) {
-	if f, ok := Classify(metadata); ok {
+	if f, ok := classifyFields(metadata); ok {
 		return f, true
 	}
 	for _, key := range familySources {
