@@ -513,7 +513,10 @@ the family `kind`, with `inferred` set. `size_risk` is `jwt` for a use inside a 
 ### Migration priority
 
 `MigrationPriority` says how soon one quantum-vulnerable finding should migrate, from whether the
-project's code reaches it and what the finding is used for:
+project's code reaches it and what the finding is used for. A finding read from a configuration
+file, certificate or key has no call path: its reachability is `configured`, declared in a file but
+not verified as deployed, and it is ranked by its use, with `Finding.AssetType` (a key or certificate
+is `certificate` or `related-crypto-material`) and `Finding.HybridOffered`:
 
 | Level | Rule | Meaning |
 |---|---|---|
@@ -521,7 +524,10 @@ project's code reaches it and what the finding is used for:
 | `P1` | `reachable_use_unknown` | Reachable, but the finding does not tell its use: ranked as key exchange. |
 | `P2` | `reachable_signature` | Reachable signature. |
 | `P3` | `unreachable` | Not reached by the project's code. |
-| `P3` | `reachability_unknown` | Reachability unknown, or a value outside `reachable` / `unreachable` / `unknown`. |
+| `P3` | `reachability_unknown` | Reachability unknown, or a value outside `reachable` / `unreachable` / `unknown` / `configured`. |
+| `P1` | `configured_key_exchange` | Declared key exchange or group with no hybrid or post-quantum group beside it. A finding of unknown use that is no key or certificate is ranked here too (RSA, a suite, an unknown family), unless it is a group family beside a hybrid. |
+| `P2` | `configured_classical_fallback` | Declared key exchange, or a finding of unknown use that is no key or certificate, listed beside a hybrid group (`HybridOffered`) and whose family is one a TLS group resolves to (EC, ECDH, DH, Brainpool, SM2): used only with peers that lack the hybrid. RSA beside a hybrid stays `configured_key_exchange`. |
+| `P2` | `configured_signature` | Declared certificate signature, or a certificate public key or private key of a signature family; a key or certificate whose family does not say its use ranks here. A key-exchange key (X25519) ranks as `configured_key_exchange`. For RSA the reason says recorded traffic is exposed only where RSA key-exchange suites (`TLS_RSA_*`) are enabled. |
 
 The use comes from the primitive (`signature`; `key-agree`, `kem`); for `pke` or any other
 primitive, from the operation (`sign`, `verify`; `encrypt`, `decrypt`, `encapsulate`,
@@ -529,8 +535,8 @@ primitive, from the operation (`sign`, `verify`; `encrypt`, `decrypt`, `encapsul
 use. `rule` is a stable code for consumers that translate the English `reason`. The priority also
 carries the family's earliest deadline year and the migration path. `Priority.Compare` orders a
 migration plan: level, then the closest deadline (none last), then the cheapest path.
-`Reachability.Valid` reports whether a value is `reachable`, `unreachable` or `unknown`. Findings
-that are not `vulnerable` get no priority.
+`Reachability.Valid` reports whether a value is `reachable`, `unreachable`, `unknown` or
+`configured`. Findings that are not `vulnerable` get no priority.
 
 ### PQC support per library
 

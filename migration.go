@@ -25,6 +25,12 @@ type Finding struct {
 	// LibraryPurl is the purl of the library the rule detected, when the
 	// finding carries one.
 	LibraryPurl string
+	// AssetType is metadata assetType: a key or certificate (certificate or
+	// related-crypto-material) is ranked by what it signs or agrees when read from a file.
+	AssetType string
+	// HybridOffered is metadata hybridOffered: a classical group listed
+	// beside a hybrid one, used only with peers that lack the hybrid.
+	HybridOffered bool
 }
 
 // Migration is the migration path of one vulnerable finding.

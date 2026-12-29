@@ -29,13 +29,16 @@ const (
 	ReachabilityReachable   Reachability = "reachable"
 	ReachabilityUnreachable Reachability = "unreachable"
 	ReachabilityUnknown     Reachability = "unknown"
+	// ReachabilityConfigured is a finding declared in a file (a
+	// configuration, certificate or key): no code path decides its use.
+	ReachabilityConfigured Reachability = "configured"
 )
 
-// Valid reports whether r is one of the three values, so a consumer can log a
+// Valid reports whether r is one of the values above, so a consumer can log a
 // value it maps wrongly instead of silently getting P3.
 func (r Reachability) Valid() bool {
 	switch r {
-	case ReachabilityReachable, ReachabilityUnreachable, ReachabilityUnknown:
+	case ReachabilityReachable, ReachabilityUnreachable, ReachabilityUnknown, ReachabilityConfigured:
 		return true
 	}
 	return false
@@ -52,6 +55,10 @@ const (
 	PriorityRuleReachableSignature   PriorityRule = "reachable_signature"
 	PriorityRuleUnreachable          PriorityRule = "unreachable"
 	PriorityRuleReachabilityUnknown  PriorityRule = "reachability_unknown"
+	// Rules for findings declared in a file.
+	PriorityRuleConfiguredKeyExchange       PriorityRule = "configured_key_exchange"
+	PriorityRuleConfiguredClassicalFallback PriorityRule = "configured_classical_fallback"
+	PriorityRuleConfiguredSignature         PriorityRule = "configured_signature"
 )
 
 var priorityRules = map[PriorityRule]struct {
@@ -63,7 +70,26 @@ var priorityRules = map[PriorityRule]struct {
 	PriorityRuleReachableSignature:   {PriorityLevelP2, "reachable signature"},
 	PriorityRuleUnreachable:          {PriorityLevelP3, "not reached by the project's code"},
 	PriorityRuleReachabilityUnknown:  {PriorityLevelP3, "reachability unknown"},
+	PriorityRuleConfiguredKeyExchange: {
+		PriorityLevelP1,
+		"classical key exchange declared in a file: recorded traffic can be decrypted later",
+	},
+	PriorityRuleConfiguredClassicalFallback: {
+		PriorityLevelP2,
+		"classical fallback beside a hybrid group: used only with peers without post-quantum support",
+	},
+	PriorityRuleConfiguredSignature: {
+		PriorityLevelP2,
+		"signature only: reissue with a post-quantum signature algorithm; recorded traffic is not exposed",
+	},
 }
+
+// familyRSA is the family whose configured signature reason is replaced.
+const familyRSA = "RSA"
+
+// rsaSignatureReason replaces the signature reason for RSA, which also does
+// key exchange in TLS_RSA_* suites.
+const rsaSignatureReason = "reissue with a post-quantum algorithm; recorded traffic is exposed only where RSA key-exchange suites (TLS_RSA_*) are enabled"
 
 // Priority is the post-quantum migration priority of one quantum-vulnerable finding.
 type Priority struct {
@@ -85,14 +111,20 @@ func MigrationPriority(f Finding, m Migration, r Reachability) (Priority, bool) 
 	}
 	rule := priorityRuleOf(f, r)
 	p := Priority{Level: priorityRules[rule].level, Rule: rule, Reason: priorityRules[rule].reason, Path: m.Path}
-	if family, _, ok := Resolve(f.Family); ok {
+	family, _, ok := Resolve(f.Family)
+	if ok {
 		p.DeadlineYear, _ = family.EarliestDeadline()
+	}
+	if rule == PriorityRuleConfiguredSignature && ok && family.Name == familyRSA {
+		p.Reason = rsaSignatureReason
 	}
 	return p, true
 }
 
 func priorityRuleOf(f Finding, r Reachability) PriorityRule {
 	switch r {
+	case ReachabilityConfigured:
+		return configuredRuleOf(f)
 	case ReachabilityReachable:
 	case ReachabilityUnreachable:
 		return PriorityRuleUnreachable
@@ -109,6 +141,37 @@ func priorityRuleOf(f Finding, r Reachability) PriorityRule {
 	case useUnknown:
 	}
 	return PriorityRuleReachableUseUnknown
+}
+
+// configuredRuleOf ranks a finding declared in a file by its use; a key or
+// certificate of unknown use ranks as a signature, since certificates authenticate.
+func configuredRuleOf(f Finding) PriorityRule {
+	switch useOf(f) {
+	case useKeyExchange:
+		if f.HybridOffered && isGroupFamily(f.Family) {
+			return PriorityRuleConfiguredClassicalFallback
+		}
+		return PriorityRuleConfiguredKeyExchange
+	case useSignature:
+		return PriorityRuleConfiguredSignature
+	case useUnknown:
+	}
+	if f.AssetType == "related-crypto-material" || f.AssetType == "certificate" {
+		return PriorityRuleConfiguredSignature
+	}
+	if f.HybridOffered && isGroupFamily(f.Family) {
+		return PriorityRuleConfiguredClassicalFallback
+	}
+	return PriorityRuleConfiguredKeyExchange
+}
+
+// groupFamilies are the families a TLS supported group resolves to: only a group
+// can be the classical fallback beside a hybrid one.
+var groupFamilies = map[string]bool{"EC": true, "ECDH": true, "DH": true, "Brainpool": true, "SM2": true}
+
+func isGroupFamily(name string) bool {
+	f, ok := ResolveTLSGroup(name)
+	return ok && groupFamilies[f.Name]
 }
 
 type use int
