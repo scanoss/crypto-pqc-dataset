@@ -24,6 +24,7 @@ var tlsInvariantValues = []struct {
 	}},
 	{"algorithmFamily", []string{"", "AES", "RSA", "ML-KEM"}},
 	{"protocolType", []string{"", "tls"}},
+	{"protocolVersion", []string{"", "1.0", "1.2", "1.3", "3.0", "TLSv1.3", "-TLSv1", "1.2,1.3", "TLS 1.0"}},
 	{"protocolCipherSuites", []string{
 		"", "TLS_AES_128_GCM_SHA256", "TLS_RSA_WITH_NULL_SHA", "EXP-RC4-MD5", "ADH-AES256-GCM-SHA384",
 		"TLS_RSA_WITH_AES_128_CBC_SHA", "ECDHE-ECDSA-AES256-GCM-SHA384", "HIGH:!aNULL", "DEFAULT",
@@ -44,7 +45,7 @@ var tlsInvariantFacts = []map[string]string{
 }
 
 // tlsInvariantFields are the fields whose entries bound a TLS finding.
-var tlsInvariantFields = []string{"algorithmName", "algorithmFamily", "signatureAlgorithm", "protocolCipherSuites"}
+var tlsInvariantFields = []string{"algorithmName", "algorithmFamily", "signatureAlgorithm", "protocolVersion", "protocolCipherSuites"}
 
 // tlsVerdict is a finding's result on both axes, unassessed when not classified.
 type tlsVerdict struct {

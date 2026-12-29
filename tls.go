@@ -20,6 +20,7 @@ import (
 // tlsFile is the tls.yaml format.
 type tlsFile struct {
 	CipherSuites suiteVocabulary `yaml:"cipher_suites"`
+	Protocols    []tlsProtocol   `yaml:"protocols"`
 }
 
 type suiteVocabulary struct {
@@ -45,6 +46,11 @@ type suiteWord struct {
 	Families []string `yaml:"families"`
 }
 
+type tlsProtocol struct {
+	Name      string   `yaml:"name"`
+	Spellings []string `yaml:"spellings"`
+}
+
 // tlsData is tls.yaml, validated and indexed on normalized spellings.
 type tlsData struct {
 	prefixes, endings, protocolTypes, keyExchangeWords, ignored map[string]bool
@@ -53,6 +59,8 @@ type tlsData struct {
 	defaultKeyExchange                                          Family
 	words                                                       map[string]suiteWord
 	maxWords                                                    int
+	protocols                                                   map[string]string
+	protocolNames                                               []string
 
 	// keywords are indexed as spelled: OpenSSL keywords are case-sensitive.
 	keywords     map[string]suiteWord
@@ -86,7 +94,7 @@ func parseTLS(b []byte, d *dataset) (*tlsData, error) {
 	v := file.CipherSuites
 	t := &tlsData{
 		prefixes: normalizedSet(v.Prefixes), endings: normalizedSet(v.Endings), keyExchangeWords: normalizedSet(v.KeyExchangeWords), opensslCiphers: upperSet(v.OpenSSLCiphers), keyedCiphers: upperSet(v.KeyedCiphers), opensslMACs: upperSet(v.OpenSSLMACs), ignored: normalizedSet(v.Ignored),
-		protocolTypes: normalizedSet(v.ProtocolTypes), opensslModes: normalizedSet(v.OpenSSLModes), words: map[string]suiteWord{},
+		protocolTypes: normalizedSet(v.ProtocolTypes), opensslModes: normalizedSet(v.OpenSSLModes), words: map[string]suiteWord{}, protocols: map[string]string{},
 	}
 	if len(t.prefixes) == 0 || len(t.endings) == 0 || len(t.protocolTypes) == 0 {
 		return nil, fmt.Errorf("pqcdataset: tls: prefixes, endings and protocol_types are required")
@@ -106,12 +114,11 @@ func parseTLS(b []byte, d *dataset) (*tlsData, error) {
 			return nil, err
 		}
 	}
-	if t.keyExchanges, err = familySet(d, "key_exchanges", v.KeyExchanges); err != nil {
+	if err := t.addKeywords(d, &v); err != nil {
 		return nil, err
 	}
-	t.keywords = map[string]suiteWord{}
-	for _, w := range v.Keywords {
-		if err := t.addKeyword(d, w); err != nil {
+	for _, p := range file.Protocols {
+		if err := t.addProtocol(p); err != nil {
 			return nil, err
 		}
 	}
@@ -160,6 +167,20 @@ func familySet(d *dataset, key string, names []string) (map[string]bool, error) 
 	return m, nil
 }
 
+// addKeywords indexes the cipher-string keywords and the key-exchange families.
+func (t *tlsData) addKeywords(d *dataset, v *suiteVocabulary) (err error) {
+	if t.keyExchanges, err = familySet(d, "key_exchanges", v.KeyExchanges); err != nil {
+		return err
+	}
+	t.keywords = map[string]suiteWord{}
+	for _, w := range v.Keywords {
+		if err := t.addKeyword(d, w); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 // addKeyword indexes one cipher-string keyword, rejecting an empty, duplicate
 // or unknown one.
 func (t *tlsData) addKeyword(d *dataset, w suiteWord) error {
@@ -191,6 +212,23 @@ func (t *tlsData) addWord(d *dataset, w suiteWord) error {
 	}
 	t.words[token] = w
 	t.maxWords = max(t.maxWords, len(strings.Split(w.Spelling, "-")))
+	return nil
+}
+
+// addProtocol indexes a protocol version's name and spellings; a spelling may
+// name one version only.
+func (t *tlsData) addProtocol(p tlsProtocol) error {
+	if p.Name == "" || len(p.Spellings) == 0 {
+		return fmt.Errorf("pqcdataset: tls: a protocol needs a name and spellings")
+	}
+	t.protocolNames = append(t.protocolNames, p.Name)
+	for _, s := range append([]string{p.Name}, p.Spellings...) {
+		token := normalize(s)
+		if prev, dup := t.protocols[token]; dup && prev != p.Name {
+			return fmt.Errorf("pqcdataset: tls: %q spells both %s and %s", s, prev, p.Name)
+		}
+		t.protocols[token] = p.Name
+	}
 	return nil
 }
 
