@@ -24,6 +24,7 @@ var tlsInvariantValues = []struct {
 	}},
 	{"algorithmFamily", []string{"", "AES", "RSA", "ML-KEM"}},
 	{"protocolType", []string{"", "tls"}},
+	{"protocolName", []string{"", "SSL", "DTLS"}},
 	{"protocolVersion", []string{"", "1.0", "1.2", "1.3", "3.0", "TLSv1.3", "-TLSv1", "1.2,1.3", "TLS 1.0"}},
 	{"protocolCipherSuites", []string{
 		"", "TLS_AES_128_GCM_SHA256", "TLS_RSA_WITH_NULL_SHA", "EXP-RC4-MD5", "ADH-AES256-GCM-SHA384",
@@ -32,6 +33,18 @@ var tlsInvariantValues = []struct {
 		"TLS13_AES_128_GCM_SHA256", "['TLS_AES_128_GCM_SHA256', 'RC4-SHA']",
 	}},
 	{"algorithmPrimitive", []string{"", "key-agree", "mac"}},
+}
+
+// tlsInvariantAnchors are fixed verdicts, not derived from fieldEntries, so a
+// splitting bug cannot hide from the invariant.
+var tlsInvariantAnchors = []struct {
+	finding map[string]string
+	want    tlsVerdict
+}{
+	{map[string]string{"protocolType": "tls", "algorithmName": "SSLv3,AES-128-GCM"}, tlsVerdict{pqc: Unassessed, classical: ClassicalBroken}},
+	{map[string]string{"protocolType": "tls", "algorithmName": "TLSv1 KDF"}, tlsVerdict{pqc: Unassessed, classical: ClassicalUnassessed, identity: true}},
+	{map[string]string{"protocolType": "tls", "algorithmName": "SSLv3 AES-128-GCM"}, tlsVerdict{pqc: Unassessed, classical: ClassicalUnassessed, identity: true}},
+	{map[string]string{"protocolType": "tls", "algorithmName": "TLSv1 AES-128-GCM"}, tlsVerdict{pqc: Unassessed, classical: ClassicalUnassessed, identity: true}},
 }
 
 // tlsInvariantFacts are the facts beside the entries, each value of each
@@ -93,8 +106,10 @@ func TestTLSWorstPartBoundsEveryResult(t *testing.T) {
 			return
 		}
 		for _, facts := range tlsInvariantFacts {
-			if len(facts) > 0 && m["algorithmPrimitive"] != "" {
-				continue // facts vary with no algorithmPrimitive only, to bound the run
+			// Facts, protocolName and algorithmPrimitive vary one at a time, to bound the run.
+			if len(facts) > 0 && (m["algorithmPrimitive"] != "" || m["protocolName"] != "") ||
+				m["protocolName"] != "" && m["algorithmPrimitive"] != "" {
+				continue
 			}
 			combinations++
 			finding := maps.Clone(facts)
@@ -107,6 +122,11 @@ func TestTLSWorstPartBoundsEveryResult(t *testing.T) {
 		}
 	}
 	walk(0)
+	for _, a := range tlsInvariantAnchors {
+		if got := tlsVerdictOf(a.finding); got != a.want {
+			report("%v: %+v; want %+v", a.finding, got, a.want)
+		}
+	}
 	t.Logf("%d combinations, %d violations", combinations, violations)
 }
 
@@ -119,8 +139,8 @@ func checkInvariant(t *testing.T, finding map[string]string, alone map[string]tl
 	}
 	stated := slices.ContainsFunc(readTLS(finding), func(p tlsPart) bool { s, _ := p.keyExchange(); return s })
 	for _, field := range tlsInvariantFields {
-		for _, entry := range listEntries(finding[field]) {
-			bare := md("protocolType", cmp.Or(finding["protocolType"], "tls"), field, entry, "algorithmPrimitive", finding["algorithmPrimitive"])
+		for _, entry := range fieldEntries(field, finding[field]) {
+			bare := md("protocolType", cmp.Or(finding["protocolType"], "tls"), "protocolName", finding["protocolName"], field, entry, "algorithmPrimitive", finding["algorithmPrimitive"])
 			one := maps.Clone(bare)
 			for _, k := range []string{"keyLength", "curve", "classicalAlgorithm"} {
 				one[k] = finding[k]

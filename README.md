@@ -136,8 +136,8 @@ its MAC hash or AEAD word, so OpenSSL cipher-string keywords (`HIGH`, `DEFAULT`,
 `IsTLSSuite(name)` reports whether a name is a whole suite, not a fragment such as `ECDHE-RSA`.
 
 A TLS finding has `protocolType` `tls`, `ssl` or `dtls` or, with no `protocolType`, carries
-`protocolCipherSuites` or names what only TLS names: a protocol version in `algorithmName` or
-`protocolVersion`, or an IANA suite in `algorithmName`. A finding with another `protocolType`
+`protocolCipherSuites` or names what only TLS names: a protocol version as the whole `algorithmName`
+or in `protocolVersion`, or an IANA suite in `algorithmName`. A finding with another `protocolType`
 (`ssh`, `noise`) is read as any other finding.
 
 Every field of a TLS finding (the identity fields, `protocolCipherSuites` and `protocolVersion`) is
@@ -184,11 +184,15 @@ the finding's own algorithm's, never that of `signatureAlgorithm` or `certificat
 A protocol version names no key exchange either: TLS 1.3 negotiates a group the finding does not
 state, and older versions offer no post-quantum one. It counts as `unassessed` on the same terms, so
 a version alone is `unassessed` and `X25519MLKEM768` beside version 1.3 is `hybrid`;
-`ClassifyClassical` still judges every version. In a TLS finding, a bare number in `protocolVersion`
-is read with `protocolType`, else as TLS, taking the first that has that version: `ssl` and `3.0` is
-SSL 3.0, and `dtls` and `1.0` is DTLS 1.0, not TLS 1.0. In `algorithmName` a version joined to other
-words by spaces alone is none: `TLS1.2 PRF` names no version and makes no TLS finding. A list
-(`TLSv1,TLSv1.2`) is read entry by entry, its versions included.
+`ClassifyClassical` still judges every version. A version may be written with a space or underscore
+(`TLS 1.0`, `SSL_3.0`). In a TLS finding, a bare number in `protocolVersion` is read with
+`protocolName` (`SSL`, `TLS` or `DTLS`, any case), else with `protocolType`, else as TLS, taking the
+first that has that version: `SSL` and `3.0` is SSL 3.0, `DTLS` and `1.0` is DTLS 1.0, not TLS 1.0,
+and `SSL` and `1.0` is TLS 1.0. A protocol label a space apart from a bare number is that version in
+`protocolVersion`. In `algorithmName` a version joined to other words by spaces alone is none:
+`TLS 1 PRF` is not read as TLS 1.0, and `TLS1.2 PRF` names no version and makes no TLS finding. A
+list (`TLSv1,TLSv1.2`) is read entry by entry, its versions included; a version written with a space
+inside a list in `algorithmName` is not read.
 
 OpenSSL names its suites key exchange first and leaves it out for RSA key transport, so an OpenSSL
 name that opens with no key exchange is RSA. That reading holds only when every cipher and MAC is
@@ -392,8 +396,8 @@ How a finding is read:
   in HMAC or in the PRF or HKDF, so the `SHA` of `AES256-SHA` (HMAC-SHA1) is `deprecated`, not
   `broken`. The curve and key sizes are negotiated, never in the name, so an ECDHE or RSA suite is
   `unassessed`, missing `curve` or `key_bits`, unless another component is worse.
-- **Protocol versions.** A version in a TLS finding's fields (`TLSv1.2`, `SSLv3`, or `protocolType`
-  and `protocolVersion` together) is judged beside every other entry.
+- **Protocol versions.** A version in a TLS finding's fields (`TLSv1.2`, `SSLv3`, or `protocolName`
+  or `protocolType` and `protocolVersion` together) is judged beside every other entry.
 - **Unknown words.** A word that spells no algorithm, mode or parameter keeps the finding from being
   `acceptable` (`unassessed`, missing `identity`), but never hides a broken or deprecated part.
   Beside TLS 1.0 or 1.1 such a word gives `deprecated` with `identity` in `Missing`: a floor, not
