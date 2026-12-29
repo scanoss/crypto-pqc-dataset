@@ -68,7 +68,7 @@ type ClassicalAssessment struct {
 	// is known or Component decided.
 	Family string
 	// Component is what decided Status when it is no family: a protocol
-	// version ("TLS 1.0"). Empty otherwise.
+	// version ("TLS 1.0") or a suite property ("null-cipher"). Empty otherwise.
 	Component string
 	// Reason says why, in English.
 	Reason string
@@ -153,7 +153,8 @@ type classicalPart struct {
 	run string
 	// unknown is a word that spells no algorithm, cipher mode or parameter.
 	unknown string
-	// component is a protocol version, judged by the rules that name it.
+	// component is a protocol version or a cipher suite marker, judged by
+	// the rules that name it.
 	component string
 	keyed     bool
 	// source names the cipher suite a TLS part was read from (see suiteSource).
@@ -224,7 +225,7 @@ func partsOfName(name string, keyed bool, cl *classicalData) []classicalPart {
 func partsOfSuite(suite []suitePart) []classicalPart {
 	parts := make([]classicalPart, 0, len(suite))
 	for i := range suite {
-		parts = append(parts, classicalPart{family: suite[i].family, run: suite[i].run, keyed: true})
+		parts = append(parts, classicalPart{family: suite[i].family, run: suite[i].run, component: suite[i].marker, keyed: true})
 	}
 	return parts
 }
@@ -433,7 +434,7 @@ func (cl *classicalData) worstOf(parts []classicalPart, facts *classicalFacts, m
 }
 
 // beats reports a verdict more severe than w or, on a tie, of Classify's
-// family; with no such family, a family beats a protocol component.
+// family; with no such family, a family beats a protocol or marker component.
 func (v *classicalVerdict) beats(w *classicalVerdict, mainFamily string) bool {
 	if r, s := classicalRank[v.status], classicalRank[w.status]; r != s {
 		return r > s
@@ -450,7 +451,7 @@ func (v *classicalVerdict) beats(w *classicalVerdict, mainFamily string) bool {
 func (cl *classicalData) judge(p *classicalPart, facts *classicalFacts) classicalVerdict {
 	if p.component != "" {
 		for i := range cl.Rules {
-			if r := &cl.Rules[i]; slices.Contains(r.Protocols, p.component) {
+			if r := &cl.Rules[i]; slices.Contains(r.Protocols, p.component) || slices.Contains(r.Markers, p.component) {
 				return classicalVerdict{status: r.Status, component: p.component, reason: r.Reason, citations: r.citations}
 			}
 		}
@@ -485,6 +486,7 @@ func (cl *classicalData) judge(p *classicalPart, facts *classicalFacts) classica
 type classicalRule struct {
 	Families     []string            `yaml:"families"`
 	Protocols    []string            `yaml:"protocols"`
+	Markers      []string            `yaml:"markers"`
 	MinKeyBits   int                 `yaml:"min_key_bits"`
 	MinCurveBits int                 `yaml:"min_curve_bits"`
 	Modes        []string            `yaml:"modes"`
@@ -636,16 +638,16 @@ func (r *classicalRule) validate(d *dataset, sources map[string]classicalSource,
 // stored status, a reason and the citations its status needs.
 func (r *classicalRule) validateShape() error {
 	named := 0
-	for _, l := range [][]string{r.Families, r.Protocols} {
+	for _, l := range [][]string{r.Families, r.Protocols, r.Markers} {
 		if len(l) > 0 {
 			named++
 		}
 	}
 	switch {
 	case named != 1:
-		return fmt.Errorf("names no family or protocol, or both of them")
+		return fmt.Errorf("names no family, protocol or marker, or more than one of them")
 	case len(r.Families) == 0 && !r.unconditional():
-		return fmt.Errorf("a protocol rule takes no conditions")
+		return fmt.Errorf("a protocol or marker rule takes no conditions")
 	case !storedClassical[r.Status]:
 		return fmt.Errorf("invalid status %q (unassessed is never stored)", r.Status)
 	case r.Reason == "":
@@ -658,7 +660,7 @@ func (r *classicalRule) validateShape() error {
 	return nil
 }
 
-// validateNames checks every family, protocol and mode the rule names.
+// validateNames checks every family, protocol, marker and mode the rule names.
 func (r *classicalRule) validateNames(d *dataset) error {
 	for _, name := range r.Families {
 		if !isFamilyName(d, name) {
@@ -669,6 +671,11 @@ func (r *classicalRule) validateNames(d *dataset) error {
 	for _, name := range r.Protocols {
 		if !slices.Contains(t.protocolNames, name) {
 			return fmt.Errorf("unknown protocol %q (use the name in tls.yaml)", name)
+		}
+	}
+	for _, name := range r.Markers {
+		if !t.markers[name] {
+			return fmt.Errorf("unknown marker %q", name)
 		}
 	}
 	for _, m := range r.Modes {
@@ -693,5 +700,5 @@ func (r *classicalRule) shadows(other *classicalRule) bool {
 		}
 		return true
 	}
-	return covers(r.Families, other.Families) && covers(r.Protocols, other.Protocols)
+	return covers(r.Families, other.Families) && covers(r.Protocols, other.Protocols) && covers(r.Markers, other.Markers)
 }

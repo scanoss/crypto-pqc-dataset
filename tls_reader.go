@@ -16,12 +16,15 @@ import (
 // tlsFields are the fields readTLS reads, in the order a tie is decided.
 var tlsFields = append(slices.Clone(familySources), "protocolCipherSuites", "protocolVersion")
 
+// ffdheGroups are the TLS finite-field groups (RFC 7919), a spelling only TLS uses.
+var ffdheGroups = map[string]bool{"ffdhe2048": true, "ffdhe3072": true, "ffdhe4096": true, "ffdhe6144": true, "ffdhe8192": true}
+
 // pqcRank orders PQC statuses from least to most favorable: a TLS finding is
 // as good as its worst part.
 var pqcRank = map[Status]int{Vulnerable: 0, Unassessed: 1, Hybrid: 2, Safe: 3, NotApplicable: 4}
 
 // isTLSFinding reports a protocolType of tls, ssl or dtls or, with none, a
-// cipher list, a protocol version or an IANA suite.
+// cipher list, a protocol version, an IANA suite or an ffdhe key agreement.
 func isTLSFinding(metadata map[string]string) bool {
 	t := mustTLS()
 	if protocol := normalize(metadata["protocolType"]); protocol != "" {
@@ -30,10 +33,11 @@ func isTLSFinding(metadata map[string]string) bool {
 	if strings.TrimSpace(metadata["protocolCipherSuites"]) != "" {
 		return true
 	}
+	keyAgreement := strings.ToLower(strings.TrimSpace(metadata["algorithmPrimitive"])) == primitiveKeyAgree
 	spellsTLS := func(entry string) bool {
 		e := strings.TrimLeft(entry, "!-")
 		_, suite := t.parseSuite(e, false)
-		return suite || t.isProtocol(e)
+		return suite || t.isProtocol(e) || (keyAgreement && ffdheGroups[strings.ToLower(e)])
 	}
 	names := fieldEntries("algorithmName", metadata["algorithmName"])
 	if versionIsWord("algorithmName", metadata["algorithmName"]) {
@@ -157,8 +161,8 @@ type algorithmReading struct {
 	selects bool
 }
 
-// suiteReading is a whole cipher suite and its components; noKeyExchange
-// marks a TLS 1.3 suite, which leaves the key exchange to the groups.
+// suiteReading is a whole cipher suite, its components and markers;
+// noKeyExchange marks a TLS 1.3 suite, which leaves the key exchange to the groups.
 type suiteReading struct {
 	components    []suitePart
 	noKeyExchange bool
@@ -272,6 +276,9 @@ func (t *tlsData) readKeywords(entry string, keyed bool) (parts []classicalPart,
 		for _, name := range w.Families {
 			f, _, _ := Resolve(name)
 			parts = append(parts, classicalPart{family: f, run: word, keyed: keyed})
+		}
+		for _, m := range w.Markers {
+			parts = append(parts, classicalPart{component: m, run: word})
 		}
 	}
 	return slices.DeleteFunc(parts, func(p classicalPart) bool { return isParameterWord(p.unknown) }), true

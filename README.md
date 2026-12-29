@@ -137,8 +137,8 @@ its MAC hash or AEAD word, so OpenSSL cipher-string keywords (`HIGH`, `DEFAULT`,
 
 A TLS finding has `protocolType` `tls`, `ssl` or `dtls` or, with no `protocolType`, carries
 `protocolCipherSuites` or names what only TLS names: a protocol version as the whole `algorithmName`
-or in `protocolVersion`, or an IANA suite in `algorithmName`. A finding with another `protocolType`
-(`ssh`, `noise`) is read as any other finding.
+or in `protocolVersion`, an IANA suite in `algorithmName`, or a key agreement over an ffdhe group. A
+finding with another `protocolType` (`ssh`, `noise`) is read as any other finding.
 
 Every field of a TLS finding (the identity fields, `protocolCipherSuites` and `protocolVersion`) is
 split at `:`, `,`, `;` and whitespace, and list punctuation copied from code is dropped (brackets,
@@ -150,8 +150,9 @@ whatever field holds it: a protocol version, a whole suite, an algorithm, a swit
 it, not an unknown word. A cipher-list entry that is no whole suite (`RC4`, `ECDHE`) selects suites
 it does not name, so it never reads better than `unassessed`; an OpenSSL keyword for a key exchange
 or authentication (`kRSA`, `EECDH`, `aRSA`, joined by `+` as in `EECDH+AESGCM`) reads as that
-family. A version keyword in a cipher list (`TLSv1.2`) selects suites and states no protocol
-version. The worst entry decides, in a fixed order:
+family, and `eNULL`, `aNULL` and `EXP` as the NULL, anonymous and export suites they select. A
+version keyword in a cipher list (`TLSv1.2`) selects suites and states no protocol version. The
+worst entry decides, in a fixed order:
 
 - PQC: `vulnerable`, `unassessed`, `hybrid`, `safe`, `not_applicable`. A word that spells nothing
   counts as `unassessed`, and so do a protocol version and a TLS 1.3 suite when no entry states the
@@ -199,7 +200,7 @@ name that opens with no key exchange is RSA. That reading holds only when every 
 spelled as OpenSSL spells its own (`AES128`, `DES-CBC3`, `RC4-64`, `SHA256`): `AES-256-GCM` or
 `Serpent-CBC-SHA256` is no OpenSSL suite. [`tls.yaml`](tls.yaml) lists the OpenSSL cipher and MAC
 spellings that let a name with no key exchange be read as RSA key transport, and the words a suite
-spells differently from a family (`DSS`, `EDH`).
+spells differently from a family (`DSS`, `EDH`, `ADH`, `NULL`, `EXPORT`, `anon`).
 
 A finding stays `unassessed` when its algorithm is only known at runtime (a name read from
 configuration, a key in a hardware module) or the dataset does not curate it yet. HPKE is
@@ -353,7 +354,7 @@ for _, c := range a.Citations {
 |---|---|
 | `Status` | `broken`, `deprecated`, `acceptable` or `unassessed`, below. |
 | `Family` | The family that decided the status. |
-| `Component` | What decided the status when it is no family: a protocol version (`TLS 1.0`). |
+| `Component` | What decided the status when it is no family: a protocol version (`TLS 1.0`) or a cipher suite property (`null-cipher`, `export`, `anonymous`). |
 | `Reason` | Why, in English. |
 | `Citations` | `Document`, `Section` (empty when the whole document is cited) and an https `URL`; never empty on `broken` and `deprecated`. |
 | `Missing` | Facts an algorithm in the finding needed and lacked: `key_bits`, `curve`, or `identity` for a word that spells no known algorithm. |
@@ -390,8 +391,9 @@ How a finding is read:
 - **Modes only when stated.** ECB is read from `algorithmMode` or a word of the name
   (`AES/ECB/PKCS5Padding`). A finding that states no mode is judged on its cipher alone.
 - **Ties.** When several algorithms or components share the worst status, `Classify`'s family
-  decides, else the first in the name. When `Classify` gives no family, an algorithm beats a
-  protocol version: `AES` beside TLS 1.2 is `acceptable` by AES.
+  decides, else the first in the name: `EXP-RC4-MD5` is broken by `export`, not by RC4. When
+  `Classify` gives no family, an algorithm beats a protocol version: `AES` beside TLS 1.2 is
+  `acceptable` by AES.
 - **Cipher suites by component.** A suite is judged by its worst component. Its hash is keyed, used
   in HMAC or in the PRF or HKDF, so the `SHA` of `AES256-SHA` (HMAC-SHA1) is `deprecated`, not
   `broken`. The curve and key sizes are negotiated, never in the name, so an ECDHE or RSA suite is
@@ -426,6 +428,9 @@ How a finding is read:
 | SSL 3.0 | `broken` | RFC 7568 Sec. 3, 4.1; RFC 9325 Sec. 3.1.1 |
 | TLS 1.0, TLS 1.1 | `deprecated` | RFC 8996 Sec. 4, 5; RFC 9325 Sec. 3.1.1 |
 | DTLS 1.0 | `deprecated` | RFC 8996 Sec. 6; RFC 9325 Sec. 3.1.2 |
+| NULL cipher suites (no confidentiality), `TLS_NULL_WITH_NULL_NULL` too | `broken` | RFC 9325 Sec. 4.1 |
+| Export cipher suites | `broken` | FREAK (e.g. CVE-2015-0204 in OpenSSL); Logjam (CVE-2015-4000); RFC 9325 Sec. 4.1 |
+| Anonymous cipher suites (no authentication) | `broken` | RFC 5246 Appendix A.5, F.1.1.1; RFC 8422 Sec. 2 (ECDH_anon); RFC 8446 Appendix C.5; NIST SP 800-52 Rev. 2 Sec. 3.3.1 |
 
 Acceptable: RSA and DH from 2048 bits, the elliptic-curve families above from 224 bits, EdDSA,
 secp256k1 and SM2, SHA-2, SHA-3, BLAKE2, BLAKE3, SM3, Streebog, Ascon, the block ciphers above in any
@@ -439,7 +444,7 @@ hybrids, TLS 1.2, TLS 1.3, DTLS 1.2 and DTLS 1.3. Every other family is `unasses
 Edit [`classical.yaml`](classical.yaml) and add rows to the tables in `classical_test.go`; no Go code
 changes. `sources` names each cited document (`document`, https `url`); `keyed_families` lists the
 families that make a hash beside them a keyed use; each rule names `families` (family names, not
-aliases), or `protocols` (the names in `tls.yaml`, which take no conditions). A family
+aliases), or `protocols` or `markers` (the names in `tls.yaml`, which take no conditions). A family
 rule may add `min_key_bits`, `min_curve_bits`, `modes` or `keyed: true`. Every rule gives a `status`,
 a `reason` and, unless it is `acceptable`, `citations` (`source`, optional `section`). The first rule
 of a family whose conditions hold decides; one that needs a missing key size or curve makes the
@@ -477,11 +482,11 @@ classified. That vocabulary, in `testdata/cyclonedx-1.7-algorithm-families.txt`,
 The classical status reads [`classical.yaml`](classical.yaml), described in
 [Changing the classical rules](#changing-the-classical-rules).
 
-Cipher suites and protocol versions read [`tls.yaml`](tls.yaml): the suite prefixes, endings and
-words, the OpenSSL cipher and MAC spellings that let a name with no key exchange be read as RSA key
-transport, the cipher-string keywords, the families that state a key exchange, and each protocol
-version's spellings. Loading fails on an unknown key or family, a word or keyword listed twice, and a
-spelling of two versions.
+Cipher suites and protocol versions read [`tls.yaml`](tls.yaml): the suite prefixes, endings, words
+and markers, the OpenSSL cipher and MAC spellings that let a name with no key exchange be read as
+RSA key transport, the cipher-string keywords, the families that state a key exchange, and each
+protocol version's spellings. Loading fails on an unknown key, family or marker, a word or keyword
+listed twice, and a spelling of two versions.
 
 The migration path reads [`migration.yaml`](migration.yaml): the path for a known primitive and
 operation, cited key and signature sizes, and the rule set's libraries that implement JOSE/JWT,
