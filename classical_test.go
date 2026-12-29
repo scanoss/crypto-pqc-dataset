@@ -161,6 +161,31 @@ func TestClassicalCompoundsAndFallbacks(t *testing.T) {
 	})
 }
 
+// A stem that a suffixed word makes another family's name is not read on its
+// own: "SHA-256d" is a SHA-256 variant, never SHA-1.
+func TestClassicalSuffixedNameIsNotItsStem(t *testing.T) {
+	sha2 := func(name string) map[string]string {
+		return md("algorithmFamily", "SHA-2", "algorithmName", name, "algorithmParameterSetIdentifier", "256",
+			"algorithmPrimitive", "hash", "assetType", "algorithm")
+	}
+	checkClassical(t, []classicalCase{
+		{sha2("SHA-256d"), ClassicalUnassessed, "", []Fact{FactIdentity}},
+		{sha2("sha-256d"), ClassicalUnassessed, "", []Fact{FactIdentity}},
+		{sha2("SHA_256D"), ClassicalUnassessed, "", []Fact{FactIdentity}},
+		{sha2("SHA-512d"), ClassicalUnassessed, "", []Fact{FactIdentity}},
+		{sha2("SHA-3d"), ClassicalUnassessed, "", []Fact{FactIdentity}},
+		{sha2("SHA256d"), ClassicalUnassessed, "", []Fact{FactIdentity}},
+		{md("algorithmFamily", "RSA", "algorithmName", "SHA-256dwithRSA", "keyLength", "4096"), ClassicalUnassessed, "", []Fact{FactIdentity}},
+		// The digits keep their own family, and a plain number is unchanged.
+		{sha2("SHA-1d"), ClassicalBroken, "SHA-1", []Fact{FactIdentity}},
+		{md("algorithmFamily", "DES", "algorithmName", "DES-56bit"), ClassicalBroken, "DES", []Fact{FactIdentity}},
+		// A joined name that does not start with the stem is another family, not its variant.
+		{md("algorithmFamily", "Fortuna", "algorithmName", "DES-3d"), ClassicalBroken, "DES", []Fact{FactIdentity}},
+		{md("algorithmName", "DH2-1d"), ClassicalDeprecated, "DH", []Fact{FactIdentity}},
+		{md("algorithmName", "SHA-256"), ClassicalAcceptable, "SHA-2", nil},
+	})
+}
+
 // ClassifyClassical reports false exactly when Classify does, and still
 // carries unassessed and the dataset version.
 func TestClassifyClassicalUnknown(t *testing.T) {
