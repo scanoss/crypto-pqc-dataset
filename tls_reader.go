@@ -9,8 +9,8 @@ import (
 	"unicode"
 )
 
-// A TLS finding is read once, by readTLS, into parts that Classify and
-// AssetFromMetadata both judge.
+// A TLS finding is read once, by readTLS, into parts that Classify,
+// ClassifyClassical and AssetFromMetadata all judge.
 
 // tlsFields are the fields readTLS reads, in the order a tie is decided.
 var tlsFields = append(slices.Clone(familySources), "protocolCipherSuites")
@@ -193,12 +193,13 @@ func worstFamily(found []Family, unknown bool) (Family, Status) {
 
 // classifyTLS is Classify for a TLS finding.
 func classifyTLS(metadata map[string]string) (Family, bool) {
-	return classifyTLSParts(metadata, readTLS(metadata))
+	f, ok, _ := classifyTLSParts(metadata, readTLS(metadata))
+	return f, ok
 }
 
 // classifyTLSParts gives the worst part, the first in tlsFields order on a
-// tie; a part that names no key exchange floors it at unassessed.
-func classifyTLSParts(metadata map[string]string, parts []tlsPart) (worst Family, ok bool) {
+// tie, as from; a part that names no key exchange floors it at unassessed.
+func classifyTLSParts(metadata map[string]string, parts []tlsPart) (worst Family, ok bool, from *tlsPart) {
 	status := Status("")
 	rank := 0
 	stated, unstated := false, false
@@ -210,22 +211,75 @@ func classifyTLSParts(metadata map[string]string, parts []tlsPart) (worst Family
 		states, namesNone := parts[i].keyExchange()
 		stated, unstated = stated || states, unstated || namesNone
 		if r := pqcRank[s]; status == "" || r < rank {
-			worst, status, rank = f, s, r
+			worst, status, rank, from = f, s, r, &parts[i]
 		}
 	}
 	if status == "" || status == Unassessed || (unstated && !stated) {
-		return Family{}, false
+		return Family{}, false, nil
 	}
 	if classical, _, found := Resolve(metadata["classicalAlgorithm"]); found && status == Safe && classical.PQCStatus == Vulnerable {
-		return combine([]Family{worst, classical}, false)
+		h, combined := combine([]Family{worst, classical}, false)
+		return h, combined, from
 	}
-	return worst, true
+	return worst, true, from
+}
+
+// suiteSource names the suite or cipher-list entry a part was read from, so
+// it is not taken for the finding's own algorithm; empty otherwise.
+func (p *tlsPart) suiteSource(algorithmName string) string {
+	if p == nil || strings.TrimSpace(algorithmName) == p.spelling {
+		return ""
+	}
+	switch r := p.reading.(type) {
+	case suiteReading:
+		return "the cipher suite " + p.spelling
+	case algorithmReading:
+		if r.selects {
+			return "the cipher list entry " + p.spelling
+		}
+	}
+	return ""
+}
+
+// classicalTLS gives the classical parts of a TLS finding's parts, and
+// whether any part is known.
+func classicalTLS(parts []tlsPart, algorithmName string) (out []classicalPart, known bool) {
+	for i := range parts {
+		source := parts[i].suiteSource(algorithmName)
+		switch r := parts[i].reading.(type) {
+		case algorithmReading:
+			out = append(out, withSource(r.parts, source, isOtherAsset(parts[i].field))...)
+			if r.selects {
+				out = append(out, classicalPart{unknown: parts[i].spelling})
+			}
+			known = true
+		case suiteReading:
+			out = append(out, withSource(partsOfSuite(r.components), source, isOtherAsset(parts[i].field))...)
+			known = true
+		case unknownReading:
+			out = append(out, classicalPart{unknown: parts[i].spelling})
+		}
+	}
+	return out, known
+}
+
+func withSource(parts []classicalPart, source string, otherAsset bool) []classicalPart {
+	out := slices.Clone(parts)
+	for i := range out {
+		out[i].source, out[i].otherAsset = source, otherAsset
+	}
+	return out
+}
+
+// isOtherAsset reports a field Classify reads that names another asset.
+func isOtherAsset(field string) bool {
+	return slices.Contains(familySources, field) && !slices.Contains(ownNames, field)
 }
 
 // tlsAsset is AssetFromMetadata for a TLS finding read into parts: Classify's
 // family, with every other algorithm a part names as a part of the asset.
 func tlsAsset(metadata map[string]string, parts []tlsPart) (Asset, bool) {
-	f, ok := classifyTLSParts(metadata, parts)
+	f, ok, _ := classifyTLSParts(metadata, parts)
 	if !ok {
 		return Asset{}, false
 	}

@@ -163,9 +163,12 @@ rules:
     reason: "ECB mode encrypts equal blocks to equal ciphertext; NIST proposes to disallow it for data encryption, decryption legacy use only"
     citations:
       - {source: nist-sp800-131a-r3-ipd, section: "Sec. 2.2, Table 2"}
-  - families: [AES, ARIA, Camellia, SEED, SM4, Serpent, Twofish, ChaCha20, Salsa20]
+  - families: [AES, ARIA, Camellia, SEED, SM4, Serpent, Twofish]
     status: acceptable
     reason: "no practical attack on the cipher; AES-128, AES-192 and AES-256 are acceptable (SP 800-131A Rev. 2, Table 1)"
+  - families: [ChaCha20, Salsa20]
+    status: acceptable
+    reason: "no practical attack on the ChaCha and Salsa20 stream ciphers"
 
   # MACs, KDFs, password hashing and random bit generation.
   - families: [PBKDF1]

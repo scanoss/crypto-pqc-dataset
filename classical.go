@@ -93,41 +93,55 @@ var cipherModes = map[string]bool{
 }
 
 // ClassifyClassical gives a finding's classical security: the most severe algorithm its names
-// spell decides, and a fact that is missing is never guessed (see README).
+// (or, on a TLS finding, its entries) spell decides, and a missing fact is never guessed.
 func ClassifyClassical(metadata map[string]string) (ClassicalAssessment, bool) {
 	out := ClassicalAssessment{Status: ClassicalUnassessed, DatasetVersion: Version()}
-	main, ok := classifyFields(metadata)
+	var (
+		main      Family
+		ok, known bool
+		parts     []classicalPart
+		pqcSource string
+		asset     Asset
+	)
+	cl := mustClassical()
+	if isTLSFinding(metadata) {
+		tlsParts := readTLS(metadata)
+		var from *tlsPart
+		main, ok, from = classifyTLSParts(metadata, tlsParts)
+		pqcSource = from.suiteSource(metadata["algorithmName"])
+		parts, known = classicalTLS(tlsParts, metadata["algorithmName"])
+		asset, _ = tlsAsset(metadata, tlsParts)
+		ok = ok || known
+	} else if main, ok = classifyFields(metadata); ok {
+		parts = algorithmParts(metadata, cl)
+		asset, _ = fieldsAsset(metadata)
+	}
 	if !ok {
 		return out, false
 	}
-	asset, _ := fieldsAsset(metadata)
-	facts := classicalFacts{asset: asset, modes: modesOf(metadata)}
-	for _, key := range curveFields {
-		facts.curveStated = facts.curveStated || metadata[key] != ""
-	}
-	facts.sizeStated = metadata["keyLength"] != "" || metadata["materialSize"] != ""
-	cl := mustClassical()
-	var worst *classicalVerdict
-	var missing []Fact
-	parts := algorithmParts(metadata, cl)
-	for i := range parts {
-		v := cl.judge(&parts[i], &facts)
-		for _, f := range v.missing {
-			if !slices.Contains(missing, f) {
-				missing = append(missing, f)
-			}
-		}
-		if worst == nil || classicalRank[v.status] > classicalRank[worst.status] ||
-			(classicalRank[v.status] == classicalRank[worst.status] && v.family == main.Name && worst.family != main.Name) {
-			worst = &v
-		}
-	}
+	facts := classicalFactsOf(metadata, &asset)
+	worst, missing := cl.worstOf(parts, &facts, main.Name)
 	if worst == nil {
 		return out, true
 	}
 	out.Status, out.Family, out.Reason, out.Missing = worst.status, worst.family, worst.reason, missing
+	if worst.source != "" {
+		out.Reason += " (from " + worst.source + ")"
+	}
+	if pqcSource != "" && pqcSource != worst.source {
+		out.Reason += "; the PQC family " + main.Name + " is from " + pqcSource
+	}
 	out.Citations = append([]Citation(nil), worst.citations...)
 	return out, true
+}
+
+func classicalFactsOf(metadata map[string]string, asset *Asset) classicalFacts {
+	facts := classicalFacts{asset: *asset, modes: modesOf(metadata)}
+	for _, key := range curveFields {
+		facts.curveStated = facts.curveStated || metadata[key] != ""
+	}
+	facts.sizeStated = metadata["keyLength"] != "" || metadata["materialSize"] != ""
+	return facts
 }
 
 // classicalPart is one algorithm a name spells, or a word that spells none.
@@ -138,6 +152,11 @@ type classicalPart struct {
 	// unknown is a word that spells no algorithm, cipher mode or parameter.
 	unknown string
 	keyed   bool
+	// source names the cipher suite a TLS part was read from (see suiteSource).
+	source string
+	// otherAsset marks a TLS part read from certificateAlgorithm or
+	// signatureAlgorithm, which name other assets (see ownNames).
+	otherAsset bool
 }
 
 // classicalFacts are the facts about a finding that are not in a part's own
@@ -190,6 +209,16 @@ func partsOfName(name string, keyed bool, cl *classicalData) []classicalPart {
 	}
 	for i := range parts {
 		parts[i].keyed = keyed
+	}
+	return parts
+}
+
+// partsOfSuite gives a cipher suite's components. Its hash is keyed: a suite
+// uses it in HMAC or in the PRF or HKDF, never for collision resistance.
+func partsOfSuite(suite []suitePart) []classicalPart {
+	parts := make([]classicalPart, 0, len(suite))
+	for i := range suite {
+		parts = append(parts, classicalPart{family: suite[i].family, run: suite[i].run, keyed: true})
 	}
 	return parts
 }
@@ -304,7 +333,7 @@ func modesOf(metadata map[string]string) []string {
 // agreed on for its family, else, when no curve field is set, the one its
 // own spelling names ("X25519", "secp256k1", the IKE group "DH19").
 func (f *classicalFacts) curve(p *classicalPart) Curve {
-	a, ok := f.factsOf(p.family)
+	a, ok := f.factsOf(p)
 	if ok && a.Curve.Name != "" {
 		return a.Curve
 	}
@@ -327,7 +356,7 @@ func (f *classicalFacts) curve(p *classicalPart) Curve {
 // family, else, when no size field is set, the modulus of the group its own
 // spelling names; 0 when unknown.
 func (f *classicalFacts) keyBits(p *classicalPart) int {
-	a, ok := f.factsOf(p.family)
+	a, ok := f.factsOf(p)
 	if ok && a.KeyBits > 0 {
 		return a.KeyBits
 	}
@@ -340,8 +369,13 @@ func (f *classicalFacts) keyBits(p *classicalPart) int {
 	return 0
 }
 
-// factsOf finds the asset, or the one part of it, of family g.
-func (f *classicalFacts) factsOf(g Family) (*Asset, bool) {
+// factsOf finds the asset, or the one part of it, of the part's family; a
+// part read from another asset's field has none of this asset's facts.
+func (f *classicalFacts) factsOf(p *classicalPart) (*Asset, bool) {
+	g := p.family
+	if p.otherAsset {
+		return nil, false
+	}
 	if f.asset.Family.Name == g.Name {
 		return &f.asset, true
 	}
@@ -370,6 +404,33 @@ type classicalVerdict struct {
 	reason    string
 	citations []Citation
 	missing   []Fact
+	source    string
+}
+
+// worstOf judges every part and returns the most severe verdict, Classify's
+// family on a tie, with the facts any part lacked.
+func (cl *classicalData) worstOf(parts []classicalPart, facts *classicalFacts, mainFamily string) (worst *classicalVerdict, missing []Fact) {
+	for i := range parts {
+		v := cl.judge(&parts[i], facts)
+		for _, f := range v.missing {
+			if !slices.Contains(missing, f) {
+				missing = append(missing, f)
+			}
+		}
+		v.source = parts[i].source
+		if worst == nil || v.beats(worst, mainFamily) {
+			worst = &v
+		}
+	}
+	return worst, missing
+}
+
+// beats reports a verdict more severe than w or, on a tie, of Classify's family.
+func (v *classicalVerdict) beats(w *classicalVerdict, mainFamily string) bool {
+	if r, s := classicalRank[v.status], classicalRank[w.status]; r != s {
+		return r > s
+	}
+	return mainFamily != "" && v.family == mainFamily && w.family != mainFamily
 }
 
 // judge runs the rules that name the part's family, in order; the first one
