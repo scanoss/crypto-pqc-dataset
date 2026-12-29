@@ -116,6 +116,8 @@ type dataset struct {
 	Families []Family
 
 	index map[string]*Family
+	// maxToken is the longest normalized spelling in index.
+	maxToken int
 	// maxParts is the most parts any spelling splits into, which bounds the
 	// runs classifyCompound tries.
 	maxParts int
@@ -163,6 +165,7 @@ func parse(b []byte) (*dataset, error) {
 				return nil, fmt.Errorf("pqcdataset: %q resolves to both %s and %s", spelling, prev.Name, f.Name)
 			}
 			d.index[token] = f
+			d.maxToken = max(d.maxToken, len(token))
 			d.maxParts = max(d.maxParts, len(splitName(spelling)))
 		}
 	}
@@ -283,7 +286,9 @@ func Resolve(spelling string) (f Family, parameter int, ok bool) {
 	for start > minStem && isDigit(token[start-1]) {
 		start--
 	}
-	for cut := start; cut < len(token); cut++ {
+	// A stem longer than every spelling is no family: stopping there keeps a
+	// long digit run linear.
+	for cut := start; cut < len(token) && cut <= d.maxToken; cut++ {
 		family, found := d.index[token[:cut]]
 		if !found || !family.TakesParameter {
 			continue
