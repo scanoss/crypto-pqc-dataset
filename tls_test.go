@@ -151,6 +151,44 @@ func TestTLSRejectsBadYAML(t *testing.T) {
 	}
 }
 
+func TestSwitchedOffNamesGiveNothing(t *testing.T) {
+	for _, md := range []map[string]string{
+		{"algorithmName": "!SSLv3", "protocolType": "tls"},
+		{"algorithmName": "-TLSv1", "protocolType": "tls"},
+		{"algorithmName": "!RC4", "protocolType": "tls"},
+		{"algorithmName": "!MD5", "protocolType": "ssl"},
+		{"protocolCipherSuites": "!RC4-SHA", "protocolType": "tls"},
+		{"algorithmName": "-TLSv1"},
+	} {
+		if f, ok := Classify(md); ok {
+			t.Errorf("%v: classified as %s", md, f.Name)
+		}
+		if a, ok := ClassifyClassical(md); ok {
+			t.Errorf("%v: classical %s", md, a.Status)
+		}
+	}
+}
+
+// Outside a TLS finding a leading "!" or "-" is no switch: the name is read as before.
+func TestSwitchedOffNamesOutsideTLS(t *testing.T) {
+	for _, tc := range []struct {
+		metadata map[string]string
+		family   string
+		status   ClassicalStatus
+	}{
+		{map[string]string{"algorithmName": "!RC4"}, "RC4", ClassicalBroken},
+		{map[string]string{"algorithmName": "!MD5"}, "MD5", ClassicalBroken},
+		{map[string]string{"algorithmName": "-RSA"}, "RSA", ClassicalUnassessed},
+	} {
+		if f, ok := Classify(tc.metadata); !ok || f.Name != tc.family {
+			t.Errorf("%v: Classify = %s %v; want %s", tc.metadata, f.Name, ok, tc.family)
+		}
+		if a, ok := ClassifyClassical(tc.metadata); !ok || a.Status != tc.status {
+			t.Errorf("%v: classical %s %v; want %s", tc.metadata, a.Status, ok, tc.status)
+		}
+	}
+}
+
 func TestChaCha20AloneIsNoOpenSSLSuite(t *testing.T) {
 	for _, name := range []string{"CHACHA20-POLY1305", "AES-256-CBC-SHA256", "3DES-SHA256"} {
 		if readsSuite(name) {
@@ -159,6 +197,27 @@ func TestChaCha20AloneIsNoOpenSSLSuite(t *testing.T) {
 	}
 	if !readsSuite("ECDHE-RSA-CHACHA20-POLY1305") {
 		t.Error("ECDHE-RSA-CHACHA20-POLY1305: not read")
+	}
+}
+
+// A switched-off cipher list voids only its own field.
+func TestSwitchedOffFieldVoidsOnlyItself(t *testing.T) {
+	for _, tc := range []struct{ metadata, same map[string]string }{
+		{
+			map[string]string{"algorithmName": "AES128-SHA", "protocolCipherSuites": "-RC4"},
+			map[string]string{"algorithmName": "AES128-SHA", "protocolType": "tls"},
+		},
+	} {
+		f, ok := Classify(tc.metadata)
+		want, wantOK := Classify(tc.same)
+		if ok != wantOK || f.Name != want.Name {
+			t.Errorf("%v: Classify = %s %v; want %s", tc.metadata, f.Name, ok, want.Name)
+		}
+		a, _ := ClassifyClassical(tc.metadata)
+		b, _ := ClassifyClassical(tc.same)
+		if a.Status != b.Status || a.Family != b.Family {
+			t.Errorf("%v: classical %s %s; want %s %s", tc.metadata, a.Status, a.Family, b.Status, b.Family)
+		}
 	}
 }
 
@@ -216,7 +275,63 @@ func TestTLSClassicalReadsEveryCipherListEntry(t *testing.T) {
 		{aes("!aNULL:HIGH:RC4-SHA"), "RSA", Vulnerable, ClassicalBroken, "RC4", []Fact{FactIdentity, FactKeyBits}},
 		{aes("RC4"), "", Unassessed, ClassicalBroken, "RC4", []Fact{FactIdentity}},
 		{aes("ECDHE"), "ECDH", Vulnerable, ClassicalUnassessed, "ECDH", []Fact{FactCurve, FactIdentity}},
+		// A switched-off entry is never read as in use.
+		{aes("!RC4-SHA:TLS_AES_128_GCM_SHA256"), "", Unassessed, ClassicalAcceptable, "AES", nil},
+		{aes("!RC4"), "", Unassessed, ClassicalAcceptable, "AES", nil},
 	})
+}
+
+// A cipher list is read as a list even when its first entry is switched off:
+// words it cannot read keep it unassessed, never acceptable or not_applicable.
+func TestSwitchedOffEntryDoesNotVoidAList(t *testing.T) {
+	for _, m := range []map[string]string{
+		md("protocolCipherSuites", "!aNULL:!eNULL:EXP-RC4-MD5:RC4-SHA", "protocolType", "tls"),
+		md("protocolCipherSuites", "!aNULL:HIGH:RC4-SHA", "protocolType", "tls"),
+		md("protocolCipherSuites", "!aNULL:HIGH:RC4-SHA"),
+		md("protocolCipherSuites", "-ALL:ECDHE-RSA-AES128-GCM-SHA256", "protocolType", "tls"),
+		md("algorithmName", "TLSv1.2", "protocolCipherSuites", "!aNULL:RC4-MD5"),
+	} {
+		if f, ok := Classify(m); ok && f.PQCStatus == NotApplicable {
+			t.Errorf("%v: Classify = %s not_applicable", m, f.Name)
+		}
+		if a, _ := ClassifyClassical(m); a.Status == ClassicalAcceptable {
+			t.Errorf("%v: classical acceptable by %s", m, a.Family)
+		}
+	}
+}
+
+// A switched-off algorithmName voids only itself: the other fields still decide.
+func TestSwitchedOffNameVoidsOnlyItself(t *testing.T) {
+	checkTLS(t, []tlsCase{
+		{
+			md("algorithmName", "!RC4", "protocolType", "tls", "protocolCipherSuites", "AES256-SHA"),
+			"RSA", Vulnerable, ClassicalDeprecated, "SHA-1",
+			[]Fact{FactKeyBits},
+		},
+	})
+}
+
+// Switched-off entries in an algorithmName list are not in use and are skipped,
+// as in every other field; the live entries are read.
+func TestSwitchedOffEntriesInANameList(t *testing.T) {
+	suites := func(name string) map[string]string {
+		return md("algorithmName", name, "protocolType", "tls", "protocolCipherSuites", "DES-CBC3-SHA")
+	}
+	cases := make([]tlsCase, 0, 9)
+	cases = append(cases, []tlsCase{
+		{md("algorithmName", "!RC4:AES", "protocolType", "tls"), "", Unassessed, ClassicalAcceptable, "AES", nil},
+	}...)
+	for _, name := range []string{"!RC4:AES", "AES:-RC4", "!RC4\tAES", "!RC4:", "!RC4;", "!RC4:!MD5", "!aNULL:!eNULL"} {
+		cases = append(cases, tlsCase{suites(name), "RSA", Vulnerable, ClassicalDeprecated, "3DES", []Fact{FactKeyBits}})
+	}
+	checkTLS(t, cases)
+	for _, tc := range cases {
+		f, ok := Classify(tc.metadata)
+		a, assessed := AssetFromMetadata(tc.metadata)
+		if assessed != ok || a.Family.Name != f.Name {
+			t.Errorf("AssetFromMetadata(%v) = %s %v; Classify = %s %v", tc.metadata, a.Family.Name, assessed, f.Name, ok)
+		}
+	}
 }
 
 // readsSuite reports whether a TLS finding's algorithmName is read as one suite.
@@ -261,6 +376,53 @@ func TestTLSSuitePQCRows(t *testing.T) {
 	}
 }
 
+// rustls spells its TLS 1.3 suites with a TLS13 prefix, and RFC 8998 names
+// the SM suites; both are read as the suites they are.
+func TestTLSRustlsAndSMSuites(t *testing.T) {
+	for _, name := range []string{"TLS13_AES_128_GCM_SHA256", "TLS13_AES_256_GCM_SHA384", "TLS13_CHACHA20_POLY1305_SHA256", "TLS_SM4_GCM_SM3", "TLS_SM4_CCM_SM3"} {
+		if !IsTLSSuite(name) {
+			t.Errorf("IsTLSSuite(%q) = false", name)
+		}
+	}
+	aes := md("algorithmFamily", "AES", "algorithmName", "AES-128-GCM", "keyLength", "128", "protocolType", "tls", "protocolCipherSuites", "TLS13_AES_128_GCM_SHA256")
+	checkTLS(t, []tlsCase{
+		{aes, "", Unassessed, ClassicalAcceptable, "AES", nil},
+		{md("algorithmFamily", "ChaCha20", "algorithmName", "ChaCha20-Poly1305", "protocolType", "tls", "protocolCipherSuites", "TLS13_CHACHA20_POLY1305_SHA256"), "", Unassessed, ClassicalAcceptable, "ChaCha20", nil},
+		{md("protocolType", "tls", "protocolCipherSuites", "TLS_SM4_GCM_SM3"), "", Unassessed, ClassicalAcceptable, "SM4", nil},
+	})
+}
+
+// A list written as code is read entry by entry: brackets, quotes, braces, a
+// tls. prefix and []uint16 are list punctuation.
+func TestTLSListPunctuation(t *testing.T) {
+	suites := func(v string) map[string]string { return md("protocolType", "tls", "protocolCipherSuites", v) }
+	cases := make([]tlsCase, 0, 7)
+	for _, v := range []string{
+		"TLS_AES_128_GCM_SHA256:TLS_AES_256_GCM_SHA384:TLS_CHACHA20_POLY1305_SHA256",
+		"TLS_AES_128_GCM_SHA256, TLS_AES_256_GCM_SHA384, TLS_CHACHA20_POLY1305_SHA256",
+		"TLS_AES_128_GCM_SHA256 TLS_AES_256_GCM_SHA384 TLS_CHACHA20_POLY1305_SHA256",
+		"['TLS_AES_128_GCM_SHA256', 'TLS_AES_256_GCM_SHA384', 'TLS_CHACHA20_POLY1305_SHA256']",
+		`["TLS_AES_128_GCM_SHA256", "TLS_AES_256_GCM_SHA384"]`,
+		"[]uint16{tls.TLS_AES_128_GCM_SHA256, tls.TLS_CHACHA20_POLY1305_SHA256}",
+	} {
+		cases = append(cases, tlsCase{suites(v), "", Unassessed, ClassicalAcceptable, "AES", nil})
+	}
+	cases = append(cases,
+		tlsCase{suites("[]uint16{\n\t\ttls.TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256,\n\t\ttls.TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384,\n\t}"), "ECDH", Vulnerable, ClassicalUnassessed, "ECDH", []Fact{FactCurve, FactKeyBits}},
+		tlsCase{suites("['TLS_ECDHE_ECDSA_WITH_CHACHA20_POLY1305_SHA256', 'TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256', 'TLS_AES_128_GCM_SHA256']"), "ECDH", Vulnerable, ClassicalUnassessed, "ECDH", []Fact{FactCurve, FactKeyBits}},
+	)
+	checkTLS(t, cases)
+}
+
+// The protocol's own name beside protocolType names no algorithm.
+func TestTLSProtocolLabelIsNoUnknownWord(t *testing.T) {
+	cases := make([]tlsCase, 0, 3)
+	for _, label := range []string{"TLS", "SSL", "DTLS"} {
+		cases = append(cases, tlsCase{md("protocolType", "tls", "algorithmName", label, "protocolCipherSuites", "TLS_PSK_WITH_AES_128_GCM_SHA256"), "AES", NotApplicable, ClassicalAcceptable, "AES", nil})
+	}
+	checkTLS(t, cases)
+}
+
 // A size, version or padding beside a named algorithm is no unknown word, so
 // it adds no identity to Missing; a word that spells nothing still does.
 func TestTLSParameterWordsAreKnown(t *testing.T) {
@@ -273,6 +435,20 @@ func TestTLSParameterWordsAreKnown(t *testing.T) {
 		{tls("RSA-PKCS1-v1.5-SHA-1"), "RSA", Vulnerable, ClassicalBroken, "SHA-1", []Fact{FactKeyBits}},
 		{tls("Blowfish-LE"), "", Unassessed, ClassicalDeprecated, "Blowfish", []Fact{FactIdentity}},
 	})
+}
+
+// An unknown-word reason quotes the entry as written, without list punctuation.
+func TestTLSUnknownWordReasonQuotesTheEntry(t *testing.T) {
+	for v, want := range map[string]string{
+		"['GREASE', 'TLS_AES_128_GCM_SHA256']":             `"GREASE"`,
+		"[]uint16{tls.GREASE, tls.TLS_AES_128_GCM_SHA256}": `"GREASE"`,
+		"{GREASE, TLS_AES_128_GCM_SHA256}":                 `"GREASE"`,
+	} {
+		a, _ := ClassifyClassical(md("protocolType", "tls", "protocolCipherSuites", v))
+		if !strings.HasPrefix(a.Reason, want+" spells no known algorithm") {
+			t.Errorf("%q: reason %q; want it to quote %s", v, a.Reason, want)
+		}
+	}
 }
 
 // A result read from a cipher suite says so, also when another entry decided
@@ -309,12 +485,51 @@ func TestTLS13SuiteNamesNoKeyExchange(t *testing.T) {
 	}
 	checkTLS(t, []tlsCase{
 		{md("protocolType", "tls", "protocolCipherSuites", "TLS_AES_128_GCM_SHA256"), "", Unassessed, ClassicalAcceptable, "AES", nil},
+		{tls("AES-128-GCM", "TLS13_AES_128_GCM_SHA256"), "", Unassessed, ClassicalAcceptable, "AES", nil},
 		{tls("ML-DSA-65", "TLS_AES_128_GCM_SHA256"), "", Unassessed, ClassicalAcceptable, "ML-DSA", nil},
 		{tls("X25519", "TLS_AES_128_GCM_SHA256"), "ECDH", Vulnerable, ClassicalAcceptable, "ECDH", nil},
 		{tls("X25519MLKEM768", "TLS_AES_128_GCM_SHA256"), "X25519MLKEM768", Hybrid, ClassicalAcceptable, "X25519MLKEM768", nil},
 		{tls("ML-KEM-768", "TLS_AES_128_GCM_SHA256"), "ML-KEM", Safe, ClassicalAcceptable, "ML-KEM", nil},
 		{tls("TLS_PSK_WITH_AES_128_GCM_SHA256", "TLS_AES_128_GCM_SHA256"), "AES", NotApplicable, ClassicalAcceptable, "AES", nil},
 	})
+}
+
+// An OpenSSL keyword selects the suites of its key exchange or authentication, so PQC is never
+// better than that family; in a "+" join the worst part decides.
+func TestTLSCipherStringKeywordsSelect(t *testing.T) {
+	for entry, want := range map[string]string{
+		"kRSA": "RSA", "RSA": "RSA", "aRSA": "RSA", "kRSA+AES": "RSA",
+		"EECDH": "ECDH", "kEECDH": "ECDH", "ECDHE": "ECDH", "kECDHE": "ECDH", "EECDH+AESGCM": "ECDH",
+		"EDH": "DH", "kEDH": "DH", "DHE": "DH", "kDHE": "DH",
+	} {
+		m := md("protocolType", "tls", "protocolCipherSuites", entry)
+		if f, ok := Classify(m); !ok || f.Name != want || f.PQCStatus != Vulnerable {
+			t.Errorf("%q: Classify = %s %s %v; want %s vulnerable", entry, f.Name, f.PQCStatus, ok, want)
+		}
+		if a, _ := ClassifyClassical(m); a.Status != ClassicalUnassessed || !slices.Contains(a.Missing, FactIdentity) {
+			t.Errorf("%q: classical %s %v; want unassessed missing identity", entry, a.Status, a.Missing)
+		}
+	}
+	checkTLS(t, []tlsCase{
+		{md("protocolType", "tls", "protocolCipherSuites", "aRSA+RC4"), "RSA", Vulnerable, ClassicalBroken, "RC4", []Fact{FactKeyBits, FactIdentity}},
+		{md("protocolType", "tls", "protocolCipherSuites", "-kRSA:!kEECDH"), "", Unassessed, ClassicalUnassessed, "", nil},
+		{md("protocolType", "tls", "protocolCipherSuites", "KRSA"), "", Unassessed, ClassicalUnassessed, "", nil},
+	})
+}
+
+// A cipher-list entry that selects suites it does not name says so, not that
+// it spells no known algorithm.
+func TestTLSSelectorReason(t *testing.T) {
+	for _, entry := range []string{"X25519", "RC4", "kRSA"} {
+		a, _ := ClassifyClassical(md("protocolType", "tls", "protocolCipherSuites", entry+":GREASE"))
+		if strings.Contains(a.Reason, `"`+entry+`" spells no known algorithm`) {
+			t.Errorf("%s: reason %q", entry, a.Reason)
+		}
+	}
+	a, _ := ClassifyClassical(md("protocolType", "tls", "protocolCipherSuites", "X25519"))
+	if !strings.HasPrefix(a.Reason, `"X25519" selects cipher suites it does not name`) {
+		t.Errorf("X25519: reason %q", a.Reason)
+	}
 }
 
 // A signature or certificate algorithm is another asset: the finding's key
@@ -332,6 +547,7 @@ func TestTLSSingleEntryResults(t *testing.T) {
 	suites := func(v string) map[string]string { return md("protocolType", "tls", "protocolCipherSuites", v) }
 	checkTLS(t, []tlsCase{
 		{suites("TLS_AES_128_GCM_SHA256"), "", Unassessed, ClassicalAcceptable, "AES", nil},
+		{suites("kRSA"), "RSA", Vulnerable, ClassicalUnassessed, "RSA", []Fact{FactKeyBits, FactIdentity}},
 		{suites("RC4-SHA"), "RSA", Vulnerable, ClassicalBroken, "RC4", []Fact{FactKeyBits}},
 		{suites("AES128-SHA"), "RSA", Vulnerable, ClassicalDeprecated, "SHA-1", []Fact{FactKeyBits}},
 	})

@@ -154,6 +154,8 @@ type classicalPart struct {
 	keyed   bool
 	// source names the cipher suite a TLS part was read from (see suiteSource).
 	source string
+	// selects marks a cipher-list entry that selects suites it does not name.
+	selects bool
 	// otherAsset marks a TLS part read from certificateAlgorithm or
 	// signatureAlgorithm, which name other assets (see ownNames).
 	otherAsset bool
@@ -438,10 +440,11 @@ func (v *classicalVerdict) beats(w *classicalVerdict, mainFamily string) bool {
 // part unassessed.
 func (cl *classicalData) judge(p *classicalPart, facts *classicalFacts) classicalVerdict {
 	if p.family.Name == "" {
-		return classicalVerdict{
-			status: ClassicalUnassessed, missing: []Fact{FactIdentity},
-			reason: fmt.Sprintf("%q spells no known algorithm", p.unknown),
+		reason := fmt.Sprintf("%q spells no known algorithm", p.unknown)
+		if p.selects {
+			reason = fmt.Sprintf("%q selects cipher suites it does not name", p.unknown)
 		}
+		return classicalVerdict{status: ClassicalUnassessed, missing: []Fact{FactIdentity}, reason: reason}
 	}
 	for i := range cl.Rules {
 		r := &cl.Rules[i]

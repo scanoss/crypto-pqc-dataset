@@ -30,19 +30,27 @@ func isTLSFinding(metadata map[string]string) bool {
 		return true
 	}
 	spellsTLS := func(entry string) bool {
-		_, suite := t.parseSuite(entry, false)
+		_, suite := t.parseSuite(strings.TrimLeft(entry, "!-"), false)
 		return suite
 	}
 	return slices.ContainsFunc(listEntries(metadata["algorithmName"]), spellsTLS)
 }
 
-// listEntries splits a field the one way every TLS field is split.
+// listEntries splits a field the one way every TLS field is split. List
+// punctuation from code ("['A', 'B']", "[]uint16{tls.A, tls.B}") is no part of an entry.
 func listEntries(v string) []string {
-	return strings.FieldsFunc(v, isListSeparator)
+	entries := strings.FieldsFunc(strings.ReplaceAll(v, "[]uint16", " "), isListSeparator)
+	out := entries[:0]
+	for _, e := range entries {
+		if e = strings.TrimPrefix(e, "tls."); e != "" {
+			out = append(out, e)
+		}
+	}
+	return out
 }
 
 func isListSeparator(r rune) bool {
-	return strings.ContainsRune(":,;", r) || unicode.IsSpace(r)
+	return strings.ContainsRune(":,;[]{}'\"", r) || unicode.IsSpace(r)
 }
 
 // tlsPart is one entry of one field of a TLS finding and what it is.
@@ -68,12 +76,21 @@ type suiteReading struct {
 	noKeyExchange bool
 }
 
+// switchedOffReading is a "!" or "-" entry: named as not in use, so never judged.
+type switchedOffReading struct{}
+
+// protocolLabelReading is the protocol's own name ("TLS"), which names no
+// algorithm, so it is never judged.
+type protocolLabelReading struct{}
+
 // unknownReading is an entry that spells nothing known ("HIGH", "DEFAULT").
 type unknownReading struct{}
 
-func (algorithmReading) isTLSReading() {}
-func (suiteReading) isTLSReading()     {}
-func (unknownReading) isTLSReading()   {}
+func (algorithmReading) isTLSReading()     {}
+func (suiteReading) isTLSReading()         {}
+func (switchedOffReading) isTLSReading()   {}
+func (protocolLabelReading) isTLSReading() {}
+func (unknownReading) isTLSReading()       {}
 
 // readTLS reads every TLS field into parts, in tlsFields order; an entry is
 // read the same way whatever field holds it.
@@ -90,8 +107,19 @@ func readTLS(metadata map[string]string) []tlsPart {
 
 func readEntry(entry, field string, keyed bool) tlsReading {
 	t := mustTLS()
+	if strings.HasPrefix(entry, "!") || strings.HasPrefix(entry, "-") {
+		return switchedOffReading{}
+	}
+	if t.protocolTypes[normalize(entry)] {
+		return protocolLabelReading{}
+	}
 	if suite, ok := t.parseSuite(entry, true); ok {
 		return suiteReading{components: suite, noKeyExchange: t.namesNoKeyExchange(entry)}
+	}
+	if field == "protocolCipherSuites" {
+		if parts, ok := t.readKeywords(entry, keyed); ok {
+			return algorithmReading{parts: parts, selects: true}
+		}
 	}
 	parts := partsOfName(entry, keyed, mustClassical())
 	if !slices.ContainsFunc(parts, func(p classicalPart) bool { return p.family.Name != "" }) {
@@ -104,6 +132,36 @@ func readEntry(entry, field string, keyed bool) tlsReading {
 	}
 	parts = slices.DeleteFunc(parts, func(p classicalPart) bool { return isParameterWord(p.unknown) })
 	return algorithmReading{parts: parts, selects: field == "protocolCipherSuites"}
+}
+
+// readKeywords reads a cipher-list entry made of OpenSSL keywords, joined by
+// "+" ("EECDH+AESGCM"); ok is false when no part is a keyword or suite word.
+func (t *tlsData) readKeywords(entry string, keyed bool) (parts []classicalPart, ok bool) {
+	words := strings.Split(entry, "+")
+	if !slices.ContainsFunc(words, func(word string) bool { _, found := t.keyword(word); return found }) {
+		return nil, false
+	}
+	for _, word := range words {
+		w, found := t.keyword(word)
+		if !found {
+			parts = append(parts, partsOfName(word, keyed, mustClassical())...)
+			continue
+		}
+		for _, name := range w.Families {
+			f, _, _ := Resolve(name)
+			parts = append(parts, classicalPart{family: f, run: word, keyed: keyed})
+		}
+	}
+	return slices.DeleteFunc(parts, func(p classicalPart) bool { return isParameterWord(p.unknown) }), true
+}
+
+// keyword finds a cipher-string keyword, or a suite word spelled the same.
+func (t *tlsData) keyword(word string) (suiteWord, bool) {
+	if w, found := t.keywords[word]; found {
+		return w, true
+	}
+	w, found := t.words[normalize(word)]
+	return w, found && w.Spelling == word
 }
 
 // namesNoKeyExchange reports an IANA suite with no WITH, which splits the key
@@ -138,7 +196,7 @@ func isParameterWord(w string) bool {
 	return isNumber(w) || (len(w) > 1 && w[0] == 'V' && isNumber(w[1:])) || w == "PKCS1" || w == "PSS" || w == "OAEP"
 }
 
-// pqc judges the part alone; judged is false for a reading it does not know.
+// pqc judges the part alone; judged is false for a switched-off entry.
 func (p *tlsPart) pqc() (f Family, status Status, judged bool) {
 	switch r := p.reading.(type) {
 	case algorithmReading:
@@ -250,7 +308,7 @@ func classicalTLS(parts []tlsPart, algorithmName string) (out []classicalPart, k
 		case algorithmReading:
 			out = append(out, withSource(r.parts, source, isOtherAsset(parts[i].field))...)
 			if r.selects {
-				out = append(out, classicalPart{unknown: parts[i].spelling})
+				out = append(out, classicalPart{unknown: parts[i].spelling, selects: true})
 			}
 			known = true
 		case suiteReading:
@@ -318,8 +376,8 @@ func familiesOf(r tlsReading) []Family {
 	return out
 }
 
-// oneAlgorithm reports parts that are algorithm names of one family with no
-// unknown word.
+// oneAlgorithm reports parts that, besides switched-off entries and protocol
+// labels, are algorithm names of one family with no unknown word.
 func oneAlgorithm(parts []tlsPart) bool {
 	var families []string
 	for i := range parts {
