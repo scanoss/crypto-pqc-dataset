@@ -201,7 +201,7 @@ func checkFinding(t *testing.T, m map[string]string, report func(string, ...any)
 	}
 	finding := Finding{Status: status, Family: f.Name, Primitive: m["algorithmPrimitive"]}
 	if mig, migrates := MigrationPath(finding, nil); migrates {
-		for _, r := range []Reachability{ReachabilityReachable} {
+		for _, r := range []Reachability{ReachabilityReachable, ReachabilityConfigured} {
 			if _, ranked := MigrationPriority(finding, mig, r); !ranked {
 				report("%v: a migration path and no priority", m)
 			}
