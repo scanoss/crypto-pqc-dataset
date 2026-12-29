@@ -37,6 +37,7 @@ type suiteVocabulary struct {
 	NotComponents      []string    `yaml:"not_components"`
 	Words              []suiteWord `yaml:"words"`
 	KeyExchanges       []string    `yaml:"key_exchanges"`
+	Keywords           []suiteWord `yaml:"keywords"`
 }
 
 type suiteWord struct {
@@ -53,6 +54,8 @@ type tlsData struct {
 	words                                                       map[string]suiteWord
 	maxWords                                                    int
 
+	// keywords are indexed as spelled: OpenSSL keywords are case-sensitive.
+	keywords     map[string]suiteWord
 	keyExchanges map[string]bool
 }
 
@@ -106,6 +109,12 @@ func parseTLS(b []byte, d *dataset) (*tlsData, error) {
 	if t.keyExchanges, err = familySet(d, "key_exchanges", v.KeyExchanges); err != nil {
 		return nil, err
 	}
+	t.keywords = map[string]suiteWord{}
+	for _, w := range v.Keywords {
+		if err := t.addKeyword(d, w); err != nil {
+			return nil, err
+		}
+	}
 	return t, nil
 }
 
@@ -149,6 +158,21 @@ func familySet(d *dataset, key string, names []string) (map[string]bool, error) 
 		m[f] = true
 	}
 	return m, nil
+}
+
+// addKeyword indexes one cipher-string keyword, rejecting an empty, duplicate
+// or unknown one.
+func (t *tlsData) addKeyword(d *dataset, w suiteWord) error {
+	if _, dup := t.keywords[w.Spelling]; dup || w.Spelling == "" {
+		return fmt.Errorf("pqcdataset: tls: keyword %q is empty or listed twice", w.Spelling)
+	}
+	for _, f := range w.Families {
+		if !isFamilyName(d, f) {
+			return fmt.Errorf("pqcdataset: tls: keyword %q: unknown family %q", w.Spelling, f)
+		}
+	}
+	t.keywords[w.Spelling] = w
+	return nil
 }
 
 // addWord indexes one suite word, rejecting an empty, duplicate or unknown one.

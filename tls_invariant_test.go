@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"maps"
 	"slices"
+	"strings"
 	"testing"
 )
 
@@ -126,6 +127,9 @@ func checkInvariant(t *testing.T, finding map[string]string, alone map[string]tl
 			maps.DeleteFunc(one, func(_, v string) bool { return v == "" })
 			maps.DeleteFunc(bare, func(_, v string) bool { return v == "" })
 			part, bareVerdict := verdictOnce(alone, one), verdictOnce(alone, bare)
+			if strings.HasPrefix(entry, "!") || strings.HasPrefix(entry, "-") || mustTLS().protocolTypes[normalize(entry)] {
+				continue // switched off, or the protocol's own name: no algorithm in use
+			}
 			namesNone := slices.ContainsFunc(readTLS(one), func(p tlsPart) bool { _, n := p.keyExchange(); return n })
 			if pqcRank[got.pqc] > pqcRank[part.pqc] && (!namesNone || !stated) {
 				report("%v: PQC %s, more favorable than %s=%q alone (%s)", finding, got.pqc, field, entry, part.pqc)

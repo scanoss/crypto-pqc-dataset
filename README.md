@@ -140,11 +140,16 @@ A TLS finding has `protocolType` `tls`, `ssl` or `dtls` or, with no `protocolTyp
 (`ssh`, `noise`) is read as any other finding.
 
 Every field of a TLS finding (the identity fields and `protocolCipherSuites`) is split at `:`, `,`,
-`;` and whitespace. Each entry is read the same way whatever field holds it: a whole suite, an
-algorithm, or a word that spells nothing (`HIGH`). A size, version or padding beside an algorithm
-(`RC4-128`, `RSA-PKCS1-SHA-1`) is part of it, not an unknown word. A cipher-list entry that is no
-whole suite (`RC4`, `ECDHE`) selects suites it does not name, so it never reads better than
-`unassessed`. The worst entry decides, in a fixed order:
+`;` and whitespace, and list punctuation copied from code is dropped (brackets, braces, quotes,
+`[]uint16` and a `tls.` prefix), so `['TLS_AES_128_GCM_SHA256', 'RC4-SHA']` and
+`[]uint16{tls.TLS_AES_128_GCM_SHA256}` are read entry by entry. Each entry is read the same way
+whatever field holds it: a whole suite, an algorithm, a switched-off entry (`!RC4`, `-RC4`,
+skipped), the protocol's own name (`TLS`, skipped), or a word that spells nothing (`HIGH`). A size,
+version or padding beside an algorithm (`RC4-128`, `RSA-PKCS1-SHA-1`) is part of it, not an unknown
+word. A cipher-list entry that is no whole suite (`RC4`, `ECDHE`) selects suites it does not name,
+so it never reads better than `unassessed`; an OpenSSL keyword for a key exchange or authentication
+(`kRSA`, `EECDH`, `aRSA`, joined by `+` as in `EECDH+AESGCM`) reads as that family. The worst entry
+decides, in a fixed order:
 
 - PQC: `vulnerable`, `unassessed`, `hybrid`, `safe`, `not_applicable`. A word that spells nothing
   counts as `unassessed`.
@@ -161,7 +166,8 @@ the finding's own algorithm name, the classical `Reason` names the suite, so ECD
 |---|---|---|
 | `TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256`, `ECDHE-RSA-AES128-GCM-SHA256` | ECDH, `vulnerable` | ECDHE and RSA are quantum-vulnerable. |
 | `AES256-SHA`, `DES-CBC3-SHA` | RSA, `vulnerable` | An OpenSSL name with no key-exchange word is RSA key transport. |
-| `TLS_AES_256_GCM_SHA384`, `TLS_CHACHA20_POLY1305_SHA256` | `unassessed` | A TLS 1.3 suite names no key exchange. |
+| `TLS_AES_256_GCM_SHA384`, `TLS13_CHACHA20_POLY1305_SHA256` | `unassessed` | A TLS 1.3 suite names no key exchange. rustls prefixes its TLS 1.3 suites with `TLS13`. |
+| `TLS_SM4_GCM_SM3`, `TLS_SM4_CCM_SM3` | `unassessed` | The RFC 8998 TLS 1.3 suites, read like any other. |
 | `PSK-AES128-CBC-SHA` | AES, `not_applicable` | A pre-shared key is no public-key algorithm. |
 
 A TLS 1.3 suite says nothing about the key exchange: the connection's supported groups decide it.
@@ -443,9 +449,9 @@ The classical status reads [`classical.yaml`](classical.yaml), described in
 [Changing the classical rules](#changing-the-classical-rules).
 
 Cipher suites read [`tls.yaml`](tls.yaml): the suite prefixes, endings and words, the OpenSSL
-cipher and MAC spellings that let a name with no key exchange be read as RSA key transport, and the
-families that state a key exchange. Loading fails on an unknown key or family and a word listed
-twice.
+cipher and MAC spellings that let a name with no key exchange be read as RSA key transport, the
+cipher-string keywords, and the families that state a key exchange. Loading fails on an unknown key
+or family and a word or keyword listed twice.
 
 The migration path reads [`migration.yaml`](migration.yaml): the path for a known primitive and
 operation, cited key and signature sizes, and the rule set's libraries that implement JOSE/JWT,
