@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 	"unicode"
+	"unicode/utf8"
 )
 
 // A TLS finding is read once, by readTLS, into parts that Classify,
@@ -34,12 +35,12 @@ func isTLSFinding(metadata map[string]string) bool {
 		_, suite := t.parseSuite(e, false)
 		return suite || t.isProtocol(e)
 	}
-	names := listEntries(metadata["algorithmName"])
+	names := fieldEntries("algorithmName", metadata["algorithmName"])
 	if versionIsWord("algorithmName", metadata["algorithmName"]) {
 		names = slices.DeleteFunc(names, t.isProtocol)
 	}
 	return slices.ContainsFunc(names, spellsTLS) ||
-		slices.ContainsFunc(listEntries(metadata["protocolVersion"]), t.isProtocol)
+		slices.ContainsFunc(fieldEntries("protocolVersion", metadata["protocolVersion"]), t.isProtocol)
 }
 
 func (t *tlsData) isProtocol(entry string) bool {
@@ -47,8 +48,12 @@ func (t *tlsData) isProtocol(entry string) bool {
 	return ok
 }
 
-// version gives the protocol version an entry spells.
+// version gives the protocol version an entry spells; "TLS 1.2", a label and a
+// number fieldEntries kept together, is read as "TLSv1.2".
 func (t *tlsData) version(entry string) (string, bool) {
+	if label, number, ok := strings.Cut(entry, " "); ok {
+		entry = label + "v" + number
+	}
 	name, ok := t.protocols[normalize(entry)]
 	return name, ok
 }
@@ -66,10 +71,65 @@ func listEntries(v string) []string {
 	return out
 }
 
+// fieldEntries is listEntries, but a version joined to other words by spaces alone is no version in
+// algorithmName; a punctuated list keeps its versions. "TLS 1.2" stays one entry: "TLS 1 PRF" is not TLS 1.0.
+func fieldEntries(field, v string) []string {
+	switch field {
+	case "protocolVersion":
+		return versionEntries(v)
+	case "algorithmName":
+		if label, number, ok := strings.Cut(strings.TrimSpace(v), " "); ok && isVersionLabel(label) && isVersionNumber(strings.TrimSpace(number)) {
+			return []string{label + " " + strings.TrimSpace(number)}
+		}
+	}
+	return listEntries(v)
+}
+
 // versionIsWord reports a field whose version entries are no versions: an
 // algorithmName of words joined by spaces alone ("TLS1.2 PRF").
 func versionIsWord(field, v string) bool {
-	return field == "algorithmName" && !strings.ContainsFunc(v, isListPunctuation) && len(listEntries(v)) > 1
+	return field == "algorithmName" && !strings.ContainsFunc(v, isListPunctuation) && len(fieldEntries(field, v)) > 1
+}
+
+func isVersionLabel(s string) bool {
+	return !strings.ContainsFunc(s, isListSeparator) && mustTLS().protocolTypes[normalize(s)]
+}
+
+// versionEntries is listEntries, joining a protocol label and the bare number
+// a space after it into one entry.
+func versionEntries(v string) []string {
+	v = strings.ReplaceAll(v, "[]uint16", " ")
+	var out []string
+	spaceOnly := false // only whitespace since the last entry
+	for i := 0; i < len(v); {
+		r, size := utf8.DecodeRuneInString(v[i:])
+		if isListSeparator(r) {
+			spaceOnly = spaceOnly && unicode.IsSpace(r)
+			i += size
+			continue
+		}
+		j := strings.IndexFunc(v[i:], isListSeparator)
+		if j < 0 {
+			j = len(v) - i
+		}
+		e := strings.TrimPrefix(v[i:i+j], "tls.")
+		i += j
+		switch n := len(out); {
+		case e == "":
+		case n > 0 && spaceOnly && isVersionNumber(e) && isVersionLabel(out[n-1]):
+			out[n-1] += " " + e
+		default:
+			out = append(out, e)
+		}
+		spaceOnly = true
+	}
+	return out
+}
+
+// isVersionNumber reports a bare version number ("3", "1.2").
+func isVersionNumber(s string) bool {
+	major, minor, dot := strings.Cut(s, ".")
+	return major != "" && isNumber(major) && (!dot || minor != "" && isNumber(minor))
 }
 
 func isListSeparator(r rune) bool {
@@ -124,19 +184,21 @@ func (switchedOffReading) isTLSReading()   {}
 func (protocolLabelReading) isTLSReading() {}
 func (unknownReading) isTLSReading()       {}
 
-// readTLS reads every TLS field into parts, in tlsFields order; an entry is
-// read the same way whatever field holds it.
+// readTLS reads every TLS field into parts, in tlsFields order, each split by
+// fieldEntries; an entry is read the same way whatever field holds it.
 func readTLS(metadata map[string]string) []tlsPart {
 	keyed := classicalKeyed[strings.ToLower(strings.TrimSpace(metadata["algorithmPrimitive"]))]
 	var protocols []string
-	if v := strings.TrimSpace(metadata["protocolType"]); mustTLS().protocolTypes[normalize(v)] {
-		protocols = append(protocols, v)
+	for _, field := range []string{"protocolName", "protocolType"} {
+		if v := strings.TrimSpace(metadata[field]); mustTLS().protocolTypes[normalize(v)] {
+			protocols = append(protocols, v)
+		}
 	}
 	protocols = append(protocols, "tls")
 	var parts []tlsPart
 	for _, field := range tlsFields {
 		wordy := versionIsWord(field, metadata[field])
-		for _, entry := range listEntries(metadata[field]) {
+		for _, entry := range fieldEntries(field, metadata[field]) {
 			reading := readEntry(entry, field, protocols, keyed)
 			if _, version := reading.(versionReading); version && wordy {
 				reading = unknownReading{} // never better than unassessed, with identity missing
@@ -148,7 +210,7 @@ func readTLS(metadata map[string]string) []tlsPart {
 }
 
 // readEntry reads one entry; protocols are the labels a bare version number is
-// tried with, in order: protocolType, then tls.
+// tried with, in order: protocolName, protocolType, then tls.
 func readEntry(entry, field string, protocols []string, keyed bool) tlsReading {
 	t := mustTLS()
 	cipherList := field == "protocolCipherSuites"

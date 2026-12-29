@@ -749,8 +749,32 @@ func TestTLSSingleEntryResults(t *testing.T) {
 		{suites("RC4-SHA"), "RSA", Vulnerable, ClassicalBroken, "RC4", []Fact{FactKeyBits}},
 		{suites("AES128-SHA"), "RSA", Vulnerable, ClassicalDeprecated, "SHA-1", []Fact{FactKeyBits}},
 		{suites("TLSv1.2"), "", Unassessed, ClassicalUnassessed, "", []Fact{FactIdentity}},
+		{md("protocolType", "tls", "protocolVersion", "SSL 3.0"), "", Unassessed, ClassicalBroken, "SSL 3.0", nil},
 		{md("protocolType", "tls", "protocolVersion", "TLS 1.0"), "", Unassessed, ClassicalDeprecated, "TLS 1.0", nil},
 		{md("protocolType", "tls", "algorithmName", "X25519MLKEM768", "protocolVersion", "1.3"), "X25519MLKEM768", Hybrid, ClassicalAcceptable, "X25519MLKEM768", nil},
+		// Producer shapes: the version's protocol is in protocolName.
+		{md("protocolType", "tls", "protocolName", "SSL", "protocolVersion", "3.0"), "", Unassessed, ClassicalBroken, "SSL 3.0", nil},
+		{md("protocolType", "tls", "protocolName", "SSL", "protocolVersion", "2.0"), "", Unassessed, ClassicalBroken, "SSL 2.0", nil},
+		{md("protocolType", "tls", "protocolName", "TLS", "protocolVersion", "1.0"), "", Unassessed, ClassicalDeprecated, "TLS 1.0", nil},
+		{md("protocolType", "tls", "protocolName", "DTLS", "protocolVersion", "1.0"), "", Unassessed, ClassicalDeprecated, "DTLS 1.0", nil},
+	})
+}
+
+// protocolName says whose version a bare number is, in any case, before
+// protocolType; a name that is no TLS label, or has no such version, leaves it to protocolType.
+func TestTLSProtocolNameReadsTheVersion(t *testing.T) {
+	version := func(protocolType, name, v string) map[string]string {
+		return md("protocolType", protocolType, "protocolName", name, "protocolVersion", v)
+	}
+	checkTLS(t, []tlsCase{
+		{version("tls", "SSL", "3.0"), "", Unassessed, ClassicalBroken, "SSL 3.0", nil},
+		{version("tls", "ssl", "2.0"), "", Unassessed, ClassicalBroken, "SSL 2.0", nil},
+		{version("tls", "TLS", "1.0"), "", Unassessed, ClassicalDeprecated, "TLS 1.0", nil},
+		{version("tls", "SSL", "1.0"), "", Unassessed, ClassicalDeprecated, "TLS 1.0", nil},
+		{version("tls", "DTLS", "1.0"), "", Unassessed, ClassicalDeprecated, "DTLS 1.0", nil},
+		{version("tls", "Dtls", "1.2"), "", Unassessed, ClassicalAcceptable, "DTLS 1.2", nil},
+		{version("dtls", "DTLS", "1.0"), "", Unassessed, ClassicalDeprecated, "DTLS 1.0", nil},
+		{version("tls", "OpenSSL", "1.2"), "", Unassessed, ClassicalAcceptable, "TLS 1.2", nil},
 	})
 }
 
@@ -763,9 +787,10 @@ func TestDTLSVersions(t *testing.T) {
 		{dtls("DTLSv1"), "", Unassessed, ClassicalDeprecated, "DTLS 1.0", nil},
 		{dtls("1.2"), "", Unassessed, ClassicalAcceptable, "DTLS 1.2", nil},
 		{dtls("DTLS 1.3"), "", Unassessed, ClassicalAcceptable, "DTLS 1.3", nil},
+		{dtls("TLS 1.0"), "", Unassessed, ClassicalDeprecated, "TLS 1.0", nil},
 	})
 	tls10, _ := ClassifyClassical(md("protocolType", "tls", "protocolVersion", "1.0"))
-	dtls10, _ := ClassifyClassical(dtls("1.0"))
+	dtls10, _ := ClassifyClassical(md("protocolType", "tls", "protocolName", "DTLS", "protocolVersion", "1.0"))
 	if dtls10.Reason == tls10.Reason || !strings.Contains(dtls10.Reason, "DTLS 1.0") {
 		t.Errorf("DTLS 1.0 reason %q; TLS 1.0 reason %q", dtls10.Reason, tls10.Reason)
 	}
@@ -846,4 +871,48 @@ func TestTLSVersionInACipherListSelects(t *testing.T) {
 		cases = append(cases, tlsCase{suites(v), "", Unassessed, ClassicalUnassessed, "", []Fact{FactIdentity}})
 	}
 	checkTLS(t, cases)
+}
+
+// A version written with a space or underscore is that version, and so is a
+// protocol label a space apart from a bare number, in any field.
+func TestTLSVersionWithASpace(t *testing.T) {
+	checkTLS(t, []tlsCase{
+		{md("protocolType", "tls", "protocolVersion", "SSL 3.0"), "", Unassessed, ClassicalBroken, "SSL 3.0", nil},
+		{md("algorithmName", "SSL 3.0"), "", Unassessed, ClassicalBroken, "SSL 3.0", nil},
+		{md("protocolVersion", "SSL_3.0"), "", Unassessed, ClassicalBroken, "SSL 3.0", nil},
+		{md("protocolVersion", "TLS 1.0"), "", Unassessed, ClassicalDeprecated, "TLS 1.0", nil},
+		{md("protocolType", "dtls", "protocolVersion", "TLS 1.0"), "", Unassessed, ClassicalDeprecated, "TLS 1.0", nil},
+		{md("algorithmName", "TLS 1.2"), "", Unassessed, ClassicalAcceptable, "TLS 1.2", nil},
+		{md("protocolType", "ssl", "algorithmName", "SSL 3"), "", Unassessed, ClassicalBroken, "SSL 3.0", nil},
+	})
+	if !isTLSFinding(md("protocolVersion", "TLS 1.0")) {
+		t.Error(`{protocolVersion: "TLS 1.0"} is no TLS finding`)
+	}
+	if got := fieldEntries("protocolVersion", "TLS 1.2, TLS:1.3 AES 128"); !slices.Equal(got, []string{"TLS 1.2", "TLS", "1.3", "AES", "128"}) {
+		t.Errorf("fieldEntries(protocolVersion) = %q", got)
+	}
+	if got := fieldEntries("algorithmName", "TLS 1.2 AES"); !slices.Equal(got, []string{"TLS", "1.2", "AES"}) {
+		t.Errorf("fieldEntries(algorithmName) = %q", got)
+	}
+}
+
+// A label and number inside a longer algorithmName are no protocol version:
+// those findings read as they did before TLS versions were classified.
+func TestTLSVersionNumberInAName(t *testing.T) {
+	for _, m := range []map[string]string{
+		md("algorithmName", "TLS 1 PRF", "algorithmPrimitive", "kdf"),
+		md("algorithmName", "TLS 1.2 PRF", "algorithmPrimitive", "kdf"),
+		md("algorithmName", "SSL 3.0 MAC", "algorithmPrimitive", "mac"),
+		md("algorithmName", "TLS 1 PRF"),
+	} {
+		if isTLSFinding(m) {
+			t.Errorf("%v is a TLS finding", m)
+		}
+		if f, ok := Classify(m); ok {
+			t.Errorf("Classify(%v) = %q", m, f.Name)
+		}
+		if c, ok := ClassifyClassical(m); ok || c.Status != ClassicalUnassessed || c.Component != "" {
+			t.Errorf("ClassifyClassical(%v) = %q %q %v", m, c.Status, c.Component, ok)
+		}
+	}
 }
