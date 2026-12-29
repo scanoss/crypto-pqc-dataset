@@ -45,6 +45,8 @@ var tlsInvariantAnchors = []struct {
 	{map[string]string{"protocolType": "tls", "algorithmName": "TLSv1 KDF"}, tlsVerdict{pqc: Unassessed, classical: ClassicalUnassessed, identity: true}},
 	{map[string]string{"protocolType": "tls", "algorithmName": "SSLv3 AES-128-GCM"}, tlsVerdict{pqc: Unassessed, classical: ClassicalUnassessed, identity: true}},
 	{map[string]string{"protocolType": "tls", "algorithmName": "TLSv1 AES-128-GCM"}, tlsVerdict{pqc: Unassessed, classical: ClassicalUnassessed, identity: true}},
+	{map[string]string{"protocolCipherSuites": "TLS_AES_128_GCM_SHA256:AES128-GCM-SHA256"}, tlsVerdict{pqc: Vulnerable, classical: ClassicalDeprecated, lacksFact: true}},
+	{map[string]string{"protocolType": "tls", "protocolCipherSuites": "kRSA:ECDHE-ECDSA-AES256-GCM-SHA384"}, tlsVerdict{pqc: Vulnerable, classical: ClassicalDeprecated, identity: true, lacksFact: true}},
 }
 
 // tlsInvariantFacts are the facts beside the entries, each value of each

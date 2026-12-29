@@ -63,6 +63,9 @@ sources:
   logjam:
     document: "Adrian et al., Imperfect Forward Secrecy: How Diffie-Hellman Fails in Practice (ACM CCS 2015; Logjam, CVE-2015-4000)"
     url: "https://weakdh.org/"
+  rfc4279:
+    document: "RFC 4279, Pre-Shared Key Ciphersuites for Transport Layer Security (TLS)"
+    url: "https://www.rfc-editor.org/rfc/rfc4279"
   rfc5246:
     document: "RFC 5246, The Transport Layer Security (TLS) Protocol Version 1.2"
     url: "https://www.rfc-editor.org/rfc/rfc5246"
@@ -317,3 +320,9 @@ rules:
       - {source: rfc8422, section: "Sec. 2"}
       - {source: rfc8446, section: "Appendix C.5"}
       - {source: nist-sp800-52-r2, section: "Sec. 3.3.1"}
+  - markers: [static-rsa]
+    status: deprecated
+    reason: "a cipher suite based on RSA key transport (static RSA) has no forward secrecy: whoever later obtains the server's RSA key (and, for RSA_PSK, the PSK) decrypts recorded sessions; it should not be negotiated"
+    citations:
+      - {source: rfc9325, section: "Sec. 4.1"}
+      - {source: rfc4279, section: "Sec. 4"}

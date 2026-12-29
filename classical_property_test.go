@@ -15,9 +15,8 @@ func corpusNames(t *testing.T) []string {
 	return append(testNames(t, "testdata/classify-v1.4.0.tsv"), testNames(t, "testdata/curve-neighbours.txt")...)
 }
 
-// Over every corpus name: ok follows Classify, the status is in the closed
-// vocabulary, broken and deprecated are cited, acceptable is missing nothing,
-// and a family is named whenever ok and no word is unknown.
+// Over every corpus name the assessment is well formed: cited when broken or deprecated, and
+// naming a family or suite property whenever ok and no word is unknown.
 func TestClassicalAssessmentShape(t *testing.T) {
 	statuses := map[ClassicalStatus]bool{ClassicalBroken: true, ClassicalDeprecated: true, ClassicalAcceptable: true, ClassicalUnassessed: true}
 	for _, name := range corpusNames(t) {
@@ -36,8 +35,8 @@ func TestClassicalAssessmentShape(t *testing.T) {
 			t.Errorf("%q: acceptable but missing %v", name, a.Missing)
 		case ok && a.Reason == "":
 			t.Errorf("%q: %s without a reason", name, a.Status)
-		case ok && a.Family == "" && !slices.Contains(a.Missing, FactIdentity):
-			t.Errorf("%q: no family and no unknown word", name)
+		case ok && a.Family == "" && a.Component == "" && !slices.Contains(a.Missing, FactIdentity):
+			t.Errorf("%q: no family, no component and no unknown word", name)
 		}
 	}
 }

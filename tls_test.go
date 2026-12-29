@@ -113,7 +113,15 @@ func TestTLSCipherSuites(t *testing.T) {
 		{tlsSuiteFinding("RC4-64-MD5"), "RSA", Vulnerable, ClassicalBroken, "RC4", []Fact{FactKeyBits}},
 		{tlsSuiteFinding("IDEA-CBC-MD5"), "RSA", Vulnerable, ClassicalDeprecated, "IDEA", []Fact{FactKeyBits}},
 		{tlsSuiteFinding("EXP-RC2-CBC-MD5"), "RSA", Vulnerable, ClassicalBroken, "export", []Fact{FactKeyBits}},
-		{tlsSuiteFinding("AES128-CCM8"), "RSA", Vulnerable, ClassicalUnassessed, "RSA", []Fact{FactKeyBits}},
+		// Static RSA key exchange has no forward secrecy; RSA_PSK is RSA key transport too.
+		{tlsSuiteFinding("AES128-CCM8"), "RSA", Vulnerable, ClassicalDeprecated, "static-rsa", []Fact{FactKeyBits}},
+		{tlsSuiteFinding("AES128-GCM-SHA256"), "RSA", Vulnerable, ClassicalDeprecated, "static-rsa", []Fact{FactKeyBits}},
+		{tlsSuiteFinding("TLS_RSA_WITH_AES_128_GCM_SHA256"), "RSA", Vulnerable, ClassicalDeprecated, "static-rsa", []Fact{FactKeyBits}},
+		{tlsSuiteFinding("TLS_RSA_PSK_WITH_AES_256_GCM_SHA384"), "RSA", Vulnerable, ClassicalDeprecated, "static-rsa", []Fact{FactKeyBits}},
+		{tlsSuiteFinding("RSA-PSK-AES256-GCM-SHA384"), "RSA", Vulnerable, ClassicalDeprecated, "static-rsa", []Fact{FactKeyBits}},
+		// Ephemeral or static (EC)DH with RSA authentication is no RSA key transport.
+		{tlsSuiteFinding("TLS_ECDH_RSA_WITH_AES_128_GCM_SHA256"), "ECDH", Vulnerable, ClassicalUnassessed, "ECDH", []Fact{FactCurve, FactKeyBits}},
+		{tlsSuiteFinding("TLS_DHE_RSA_WITH_AES_128_GCM_SHA256"), "DH", Vulnerable, ClassicalUnassessed, "DH", []Fact{FactKeyBits}},
 		// SRP spells the cipher size apart.
 		{tlsSuiteFinding("SRP-AES-256-CBC-SHA"), "SRP", Vulnerable, ClassicalDeprecated, "SHA-1", nil},
 		// A protocol version beside the suite is judged too.
@@ -215,6 +223,7 @@ func TestTLSRejectsBadYAML(t *testing.T) {
 		"unknown family":      base + "  words:\n    - {spelling: X, families: [RSAX]}\n",
 		"alias, not family":   base + "  words:\n    - {spelling: X, families: [ECDHE]}\n",
 		"unknown marker":      base + "  words:\n    - {spelling: X, markers: [n]}\n",
+		"unknown transport":   base + "  key_transport_marker: n\n",
 		"word twice":          base + "  words:\n    - {spelling: X}\n    - {spelling: x}\n",
 		"unknown default":     strings.Replace(base, "RSA", "RSAX", 1),
 		"no prefixes":         strings.Replace(base, "[TLS]", "[]", 1),
@@ -776,7 +785,7 @@ func TestTLS13SuiteNamesNoKeyExchange(t *testing.T) {
 // better than that family; in a "+" join the worst part decides.
 func TestTLSCipherStringKeywordsSelect(t *testing.T) {
 	for entry, want := range map[string]string{
-		"kRSA": "RSA", "RSA": "RSA", "aRSA": "RSA", "kRSA+AES": "RSA",
+		"RSA": "RSA", "aRSA": "RSA",
 		"EECDH": "ECDH", "kEECDH": "ECDH", "ECDHE": "ECDH", "kECDHE": "ECDH", "EECDH+AESGCM": "ECDH",
 		"EDH": "DH", "kEDH": "DH", "DHE": "DH", "kDHE": "DH",
 	} {
@@ -790,6 +799,9 @@ func TestTLSCipherStringKeywordsSelect(t *testing.T) {
 	}
 	checkTLS(t, []tlsCase{
 		{md("protocolType", "tls", "protocolCipherSuites", "aRSA+RC4"), "RSA", Vulnerable, ClassicalBroken, "RC4", []Fact{FactKeyBits, FactIdentity}},
+		// kRSA selects the static RSA suites.
+		{md("protocolType", "tls", "protocolCipherSuites", "kRSA+AES"), "RSA", Vulnerable, ClassicalDeprecated, "static-rsa", []Fact{FactKeyBits, FactIdentity}},
+		{md("protocolType", "tls", "protocolCipherSuites", "kRSA+RC4"), "RSA", Vulnerable, ClassicalBroken, "RC4", []Fact{FactKeyBits, FactIdentity}},
 		{md("protocolType", "tls", "protocolCipherSuites", "-kRSA:!kEECDH"), "", Unassessed, ClassicalUnassessed, "", nil},
 		{md("protocolType", "tls", "protocolCipherSuites", "KRSA"), "", Unassessed, ClassicalUnassessed, "", nil},
 	})
@@ -825,7 +837,7 @@ func TestTLSSingleEntryResults(t *testing.T) {
 	suites := func(v string) map[string]string { return md("protocolType", "tls", "protocolCipherSuites", v) }
 	checkTLS(t, []tlsCase{
 		{suites("TLS_AES_128_GCM_SHA256"), "", Unassessed, ClassicalAcceptable, "AES", nil},
-		{suites("kRSA"), "RSA", Vulnerable, ClassicalUnassessed, "RSA", []Fact{FactKeyBits, FactIdentity}},
+		{suites("kRSA"), "RSA", Vulnerable, ClassicalDeprecated, "static-rsa", []Fact{FactKeyBits, FactIdentity}},
 		{suites("RC4-SHA"), "RSA", Vulnerable, ClassicalBroken, "RC4", []Fact{FactKeyBits}},
 		{suites("AES128-SHA"), "RSA", Vulnerable, ClassicalDeprecated, "SHA-1", []Fact{FactKeyBits}},
 		{suites("TLSv1.2"), "", Unassessed, ClassicalUnassessed, "", []Fact{FactIdentity}},
