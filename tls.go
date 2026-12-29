@@ -28,6 +28,7 @@ type suiteVocabulary struct {
 	Endings            []string    `yaml:"endings"`
 	ProtocolTypes      []string    `yaml:"protocol_types"`
 	DefaultKeyExchange string      `yaml:"default_key_exchange"`
+	KeyTransportMarker string      `yaml:"key_transport_marker"`
 	OpenSSLCiphers     []string    `yaml:"openssl_ciphers"`
 	KeyedCiphers       []string    `yaml:"keyed_ciphers"`
 	OpenSSLMACs        []string    `yaml:"openssl_macs"`
@@ -59,6 +60,7 @@ type tlsData struct {
 	opensslCiphers, opensslMACs, macs, keyedCiphers                      map[string]bool
 	opensslModes, notComponents                                          map[string]bool
 	defaultKeyExchange                                                   Family
+	keyTransportMarker                                                   string
 	words                                                                map[string]suiteWord
 	maxWords                                                             int
 	protocols                                                            map[string]string
@@ -174,11 +176,16 @@ func familySet(d *dataset, key string, names []string) (map[string]bool, error) 
 	return m, nil
 }
 
-// addKeywords indexes the cipher-string keywords and the key-exchange families.
+// addKeywords indexes the cipher-string keywords, the key-exchange families
+// and the key transport marker.
 func (t *tlsData) addKeywords(d *dataset, v *suiteVocabulary) (err error) {
 	if t.keyExchanges, err = familySet(d, "key_exchanges", v.KeyExchanges); err != nil {
 		return err
 	}
+	if v.KeyTransportMarker != "" && !t.markers[v.KeyTransportMarker] {
+		return fmt.Errorf("pqcdataset: tls: key_transport_marker: unknown marker %q", v.KeyTransportMarker)
+	}
+	t.keyTransportMarker = v.KeyTransportMarker
 	t.keywords = map[string]suiteWord{}
 	for _, w := range v.Keywords {
 		if err := t.addKeyword(d, w); err != nil {
@@ -292,7 +299,21 @@ func (t *tlsData) parseSuite(name string, tlsContext bool) ([]suitePart, bool) {
 			parts = append([]suitePart{{family: t.defaultKeyExchange, run: t.defaultKeyExchange.Name}}, parts...)
 		}
 	}
-	return parts, true
+	return t.markKeyTransport(parts), true
+}
+
+// markKeyTransport marks a key exchange of default_key_exchange alone; the
+// marker goes last, so on a tie the suite's named cipher or MAC still decides.
+func (t *tlsData) markKeyTransport(parts []suitePart) []suitePart {
+	if t.keyTransportMarker == "" || parts[0].family.Name != t.defaultKeyExchange.Name {
+		return parts
+	}
+	for i := 1; i < len(parts) && !t.isCipher(parts[i]); i++ {
+		if parts[i].family.Name != "" && parts[i].family.PQCStatus != NotApplicable {
+			return parts
+		}
+	}
+	return append(parts, suitePart{marker: t.keyTransportMarker, run: parts[0].run})
 }
 
 // opensslSpelling reports a cipher or MAC spelled as OpenSSL spells its own

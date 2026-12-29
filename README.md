@@ -354,7 +354,7 @@ for _, c := range a.Citations {
 |---|---|
 | `Status` | `broken`, `deprecated`, `acceptable` or `unassessed`, below. |
 | `Family` | The family that decided the status. |
-| `Component` | What decided the status when it is no family: a protocol version (`TLS 1.0`) or a cipher suite property (`null-cipher`, `export`, `anonymous`). |
+| `Component` | What decided the status when it is no family: a protocol version (`TLS 1.0`) or a cipher suite property (`null-cipher`, `export`, `anonymous`, `static-rsa`). |
 | `Reason` | Why, in English. |
 | `Citations` | `Document`, `Section` (empty when the whole document is cited) and an https `URL`; never empty on `broken` and `deprecated`. |
 | `Missing` | Facts an algorithm in the finding needed and lacked: `key_bits`, `curve`, or `identity` for a word that spells no known algorithm. |
@@ -431,6 +431,7 @@ How a finding is read:
 | NULL cipher suites (no confidentiality), `TLS_NULL_WITH_NULL_NULL` too | `broken` | RFC 9325 Sec. 4.1 |
 | Export cipher suites | `broken` | FREAK (e.g. CVE-2015-0204 in OpenSSL); Logjam (CVE-2015-4000); RFC 9325 Sec. 4.1 |
 | Anonymous cipher suites (no authentication) | `broken` | RFC 5246 Appendix A.5, F.1.1.1; RFC 8422 Sec. 2 (ECDH_anon); RFC 8446 Appendix C.5; NIST SP 800-52 Rev. 2 Sec. 3.3.1 |
+| Static RSA cipher suites (RSA key transport, RSA_PSK and `kRSA` too; no forward secrecy) | `deprecated` | RFC 9325 Sec. 4.1; RFC 4279 Sec. 4 |
 
 Acceptable: RSA and DH from 2048 bits, the elliptic-curve families above from 224 bits, EdDSA,
 secp256k1 and SM2, SHA-2, SHA-3, BLAKE2, BLAKE3, SM3, Streebog, Ascon, the block ciphers above in any
@@ -484,9 +485,9 @@ The classical status reads [`classical.yaml`](classical.yaml), described in
 
 Cipher suites and protocol versions read [`tls.yaml`](tls.yaml): the suite prefixes, endings, words
 and markers, the OpenSSL cipher and MAC spellings that let a name with no key exchange be read as
-RSA key transport, the cipher-string keywords, the families that state a key exchange, and each
-protocol version's spellings. Loading fails on an unknown key, family or marker, a word or keyword
-listed twice, and a spelling of two versions.
+RSA key transport and the marker every RSA key transport suite carries, the cipher-string keywords,
+the families that state a key exchange, and each protocol version's spellings. Loading fails on an
+unknown key, family or marker, a word or keyword listed twice, and a spelling of two versions.
 
 The migration path reads [`migration.yaml`](migration.yaml): the path for a known primitive and
 operation, cited key and signature sizes, and the rule set's libraries that implement JOSE/JWT,

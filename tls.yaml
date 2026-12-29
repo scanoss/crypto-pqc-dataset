@@ -16,6 +16,9 @@ cipher_suites:
   # An OpenSSL name with no key exchange is RSA key transport ("AES256-SHA"), but
   # only with OpenSSL's own cipher and MAC spellings, so "AES-256-GCM" is no suite.
   default_key_exchange: RSA
+  # A suite whose key exchange is that family alone uses RSA key transport
+  # ("TLS_RSA_WITH_AES_128_GCM_SHA256", "TLS_RSA_PSK_WITH_...", "AES128-SHA").
+  key_transport_marker: static-rsa
   openssl_ciphers: [AES128, AES256, CAMELLIA128, CAMELLIA256, ARIA128, ARIA256, SEED, IDEA, DES,
     DES-CBC3, RC4, RC4-64, RC2, CHACHA20-POLY1305, "NULL",
     # The SRP suites spell the size apart ("SRP-AES-256-CBC-SHA", "SRP-3DES-EDE-CBC-SHA").
@@ -38,7 +41,7 @@ cipher_suites:
   # these is no suite.
   not_components: [HMAC]
   # Properties a suite can have that are no algorithm family.
-  markers: [null-cipher, export, anonymous]
+  markers: [null-cipher, export, anonymous, static-rsa]
   # Suite spellings that are no family spelling, longest run first.
   words:
     - {spelling: DSS, families: [DSA]}
@@ -58,7 +61,7 @@ cipher_suites:
   # OpenSSL cipher-string keywords, matched as spelled; "+" joins them ("EECDH+AESGCM"),
   # and a suite word spelled the same ("EDH") needs no entry.
   keywords:
-    - {spelling: kRSA, families: [RSA]}
+    - {spelling: kRSA, families: [RSA], markers: [static-rsa]}
     - {spelling: aRSA, families: [RSA]}
     - {spelling: EECDH, families: [ECDH]}
     - {spelling: kEECDH, families: [ECDH]}
