@@ -92,25 +92,15 @@ var cipherModes = map[string]bool{
 	"CCM": true, "XTS": true, "SIV": true, "OCB": true, "EAX": true, "KW": true, "KWP": true,
 }
 
-// ClassifyClassical gives a finding's classical security from the same
-// metadata Classify reads. Every algorithm the finding's own names spell is
-// judged (algorithmFamily, materialAlgorithm, algorithmName; a certificate's
-// certificateAlgorithm and signatureAlgorithm only when those name none), and
-// the most severe decides, so the hash in "MD5withRSA" is never hidden by the
-// RSA. A key size is read from keyLength and materialSize (or a named DH
-// group), a curve from ellipticCurve, materialCurve, curve or the name, a
-// mode from algorithmMode or the name, and a keyed use of a hash from the
-// name ("HMAC-SHA1") or an algorithmPrimitive of mac, kdf or drbg. A fact
-// that is missing is never guessed: a family whose status depends on it is
-// unassessed. ok is false exactly when Classify's is; the assessment then
-// still carries ClassicalUnassessed and the dataset version.
+// ClassifyClassical gives a finding's classical security: the most severe algorithm its names
+// spell decides, and a fact that is missing is never guessed (see README).
 func ClassifyClassical(metadata map[string]string) (ClassicalAssessment, bool) {
 	out := ClassicalAssessment{Status: ClassicalUnassessed, DatasetVersion: Version()}
-	main, ok := Classify(metadata)
+	main, ok := classifyFields(metadata)
 	if !ok {
 		return out, false
 	}
-	asset, _ := AssetFromMetadata(metadata)
+	asset, _ := fieldsAsset(metadata)
 	facts := classicalFacts{asset: asset, modes: modesOf(metadata)}
 	for _, key := range curveFields {
 		facts.curveStated = facts.curveStated || metadata[key] != ""

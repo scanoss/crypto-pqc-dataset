@@ -25,6 +25,7 @@ type tlsFile struct {
 type suiteVocabulary struct {
 	Prefixes           []string    `yaml:"prefixes"`
 	Endings            []string    `yaml:"endings"`
+	ProtocolTypes      []string    `yaml:"protocol_types"`
 	DefaultKeyExchange string      `yaml:"default_key_exchange"`
 	OpenSSLCiphers     []string    `yaml:"openssl_ciphers"`
 	KeyedCiphers       []string    `yaml:"keyed_ciphers"`
@@ -35,6 +36,7 @@ type suiteVocabulary struct {
 	OpenSSLModes       []string    `yaml:"openssl_modes"`
 	NotComponents      []string    `yaml:"not_components"`
 	Words              []suiteWord `yaml:"words"`
+	KeyExchanges       []string    `yaml:"key_exchanges"`
 }
 
 type suiteWord struct {
@@ -44,12 +46,14 @@ type suiteWord struct {
 
 // tlsData is tls.yaml, validated and indexed on normalized spellings.
 type tlsData struct {
-	prefixes, endings, keyExchangeWords, ignored    map[string]bool
-	opensslCiphers, opensslMACs, macs, keyedCiphers map[string]bool
-	opensslModes, notComponents                     map[string]bool
-	defaultKeyExchange                              Family
-	words                                           map[string]suiteWord
-	maxWords                                        int
+	prefixes, endings, protocolTypes, keyExchangeWords, ignored map[string]bool
+	opensslCiphers, opensslMACs, macs, keyedCiphers             map[string]bool
+	opensslModes, notComponents                                 map[string]bool
+	defaultKeyExchange                                          Family
+	words                                                       map[string]suiteWord
+	maxWords                                                    int
+
+	keyExchanges map[string]bool
 }
 
 // suitePart is one component of a cipher suite name: a family.
@@ -79,10 +83,10 @@ func parseTLS(b []byte, d *dataset) (*tlsData, error) {
 	v := file.CipherSuites
 	t := &tlsData{
 		prefixes: normalizedSet(v.Prefixes), endings: normalizedSet(v.Endings), keyExchangeWords: normalizedSet(v.KeyExchangeWords), opensslCiphers: upperSet(v.OpenSSLCiphers), keyedCiphers: upperSet(v.KeyedCiphers), opensslMACs: upperSet(v.OpenSSLMACs), ignored: normalizedSet(v.Ignored),
-		opensslModes: normalizedSet(v.OpenSSLModes), words: map[string]suiteWord{},
+		protocolTypes: normalizedSet(v.ProtocolTypes), opensslModes: normalizedSet(v.OpenSSLModes), words: map[string]suiteWord{},
 	}
-	if len(t.prefixes) == 0 || len(t.endings) == 0 {
-		return nil, fmt.Errorf("pqcdataset: tls: prefixes and endings are required")
+	if len(t.prefixes) == 0 || len(t.endings) == 0 || len(t.protocolTypes) == 0 {
+		return nil, fmt.Errorf("pqcdataset: tls: prefixes, endings and protocol_types are required")
 	}
 	if t.macs, err = familySet(d, "macs", v.MACs); err != nil {
 		return nil, err
@@ -98,6 +102,9 @@ func parseTLS(b []byte, d *dataset) (*tlsData, error) {
 		if err := t.addWord(d, w); err != nil {
 			return nil, err
 		}
+	}
+	if t.keyExchanges, err = familySet(d, "key_exchanges", v.KeyExchanges); err != nil {
+		return nil, err
 	}
 	return t, nil
 }
@@ -168,9 +175,9 @@ var (
 	opensslSuite = regexp.MustCompile(`^[A-Za-z0-9]+(-[A-Za-z0-9]+)+$`)
 )
 
-// parseSuite reads an IANA or OpenSSL name; a whole-suite shape check keeps
-// cipher-string keywords out.
-func (t *tlsData) parseSuite(name string) ([]suitePart, bool) {
+// parseSuite reads an IANA name anywhere and an OpenSSL name only in a TLS
+// context; a whole-suite shape check keeps cipher-string keywords out.
+func (t *tlsData) parseSuite(name string, tlsContext bool) ([]suitePart, bool) {
 	var words []string
 	openssl := false
 	switch {
@@ -183,7 +190,7 @@ func (t *tlsData) parseSuite(name string) ([]suitePart, bool) {
 		if len(words) < 2 {
 			return nil, false // a suite names a cipher and a MAC or hash
 		}
-	case opensslSuite.MatchString(name):
+	case tlsContext && opensslSuite.MatchString(name):
 		words, openssl = strings.Split(name, "-"), true
 	default:
 		return nil, false
@@ -302,6 +309,6 @@ func (t *tlsData) longestRun(words []string, i, maxRun int) (parts []suitePart, 
 // IsTLSSuite reports whether name is a whole IANA or OpenSSL cipher suite
 // (TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256, ECDHE-RSA-AES128-GCM-SHA256), not a fragment.
 func IsTLSSuite(name string) bool {
-	_, ok := mustTLS().parseSuite(strings.TrimSpace(name))
+	_, ok := mustTLS().parseSuite(strings.TrimSpace(name), true)
 	return ok
 }

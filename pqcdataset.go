@@ -380,13 +380,17 @@ var familySources = []string{
 	"algorithmFamily", "materialAlgorithm", "algorithmName", "certificateAlgorithm", "signatureAlgorithm",
 }
 
-// Classify resolves a finding's family from its producer metadata, so every
-// consumer reads the same fields in the same order: each key as a spelling
-// first, then each as a compound name. A post-quantum family paired with a
-// hybrid is the hybrid (see pairedHybrid). Minor versions may read more keys,
-// and so classify findings an earlier version left unassessed; the order of
-// the keys read today does not change.
+// Classify resolves a finding's family from its producer metadata (see README); a TLS finding
+// is judged by its least favorable part. Minor versions may read more keys, never in another order.
 func Classify(metadata map[string]string) (Family, bool) {
+	if isTLSFinding(metadata) {
+		return classifyTLS(metadata)
+	}
+	return classifyFields(metadata)
+}
+
+// classifyFields is Classify for a finding that is no TLS finding.
+func classifyFields(metadata map[string]string) (Family, bool) {
 	f, ok := classifyIdentity(metadata)
 	if ok && f.PQCStatus == Safe {
 		if h, paired := pairedHybrid(metadata, f); paired {

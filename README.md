@@ -127,10 +127,44 @@ riskiest part, so the hash never hides the public-key algorithm:
 
 ### TLS cipher suites
 
-`IsTLSSuite(name)` reports whether a name is a whole suite, not a fragment such as `ECDHE-RSA`. A
-name is a suite only when every word is a component (key exchange, authentication, cipher, MAC
-hash), it names a cipher, and it ends with its MAC hash or AEAD word, so OpenSSL cipher-string
-keywords (`HIGH`, `DEFAULT`, `!aNULL`, `@SECLEVEL=2`) are no suites.
+A cipher suite name is read through its components, key exchange, authentication, cipher and MAC
+hash, and judged by its riskiest one, as a compound name is. Suites are read in TLS findings (see
+below). A name is a suite only when every word is a component, it names a cipher, and it ends with
+its MAC hash or AEAD word, so OpenSSL cipher-string keywords (`HIGH`, `DEFAULT`, `!aNULL`,
+`@SECLEVEL=2`) stay `unassessed`.
+
+`IsTLSSuite(name)` reports whether a name is a whole suite, not a fragment such as `ECDHE-RSA`.
+
+A TLS finding has `protocolType` `tls`, `ssl` or `dtls` or, with no `protocolType`, carries
+`protocolCipherSuites` or an IANA suite in `algorithmName`. A finding with another `protocolType`
+(`ssh`, `noise`) is read as any other finding.
+
+Every field of a TLS finding (the identity fields and `protocolCipherSuites`) is split at `:`, `,`,
+`;` and whitespace. Each entry is read the same way whatever field holds it: a whole suite, an
+algorithm, or a word that spells nothing (`HIGH`). A size, version or padding beside an algorithm
+(`RC4-128`, `RSA-PKCS1-SHA-1`) is part of it, not an unknown word. A cipher-list entry that is no
+whole suite (`RC4`, `ECDHE`) selects suites it does not name, so it never reads better than
+`unassessed`. The worst entry decides, in a fixed order:
+
+- PQC: `vulnerable`, `unassessed`, `hybrid`, `safe`, `not_applicable`. A word that spells nothing
+  counts as `unassessed`.
+
+So `ML-KEM-768` beside the suite `TLS_RSA_WITH_AES_128_CBC_SHA` is `vulnerable` by RSA, and
+`TLS_AES_128_GCM_SHA256` beside `RC4-SHA` is `vulnerable` by RSA. On a tie the first entry in field
+order decides.
+
+| Name | Result | Why |
+|---|---|---|
+| `TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256`, `ECDHE-RSA-AES128-GCM-SHA256` | ECDH, `vulnerable` | ECDHE and RSA are quantum-vulnerable. |
+| `AES256-SHA`, `DES-CBC3-SHA` | RSA, `vulnerable` | An OpenSSL name with no key-exchange word is RSA key transport. |
+| `TLS_AES_256_GCM_SHA384`, `TLS_CHACHA20_POLY1305_SHA256` | `unassessed` | A TLS 1.3 suite names no key exchange. |
+| `PSK-AES128-CBC-SHA` | AES, `not_applicable` | A pre-shared key is no public-key algorithm. |
+
+A TLS 1.3 suite says nothing about the key exchange: the connection's supported groups decide it.
+It counts as `unassessed` unless another entry states the key exchange: a group (`X25519` is
+`vulnerable`, `X25519MLKEM768` is `hybrid`), a key-exchange family, a post-quantum KEM, or a suite
+that names its key exchange. A cipher or hash alone (`AES-128-GCM` in a TLS finding) names no key
+exchange either, so it is `unassessed` too, unless another entry states one, as a PSK suite does.
 
 OpenSSL names its suites key exchange first and leaves it out for RSA key transport, so an OpenSSL
 name that opens with no key exchange is RSA. That reading holds only when every cipher and MAC is
@@ -397,9 +431,10 @@ classified. That vocabulary, in `testdata/cyclonedx-1.7-algorithm-families.txt`,
 The classical status reads [`classical.yaml`](classical.yaml), described in
 [Changing the classical rules](#changing-the-classical-rules).
 
-Cipher suites read [`tls.yaml`](tls.yaml): the suite prefixes, endings and words, and the OpenSSL
-cipher and MAC spellings that let a name with no key exchange be read as RSA key transport. Loading
-fails on an unknown key or family and a word listed twice.
+Cipher suites read [`tls.yaml`](tls.yaml): the suite prefixes, endings and words, the OpenSSL
+cipher and MAC spellings that let a name with no key exchange be read as RSA key transport, and the
+families that state a key exchange. Loading fails on an unknown key or family and a word listed
+twice.
 
 The migration path reads [`migration.yaml`](migration.yaml): the path for a known primitive and
 operation, cited key and signature sizes, and the rule set's libraries that implement JOSE/JWT,
