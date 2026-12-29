@@ -8,10 +8,53 @@ The dataset version is the module tag (`vX.Y.Z`) and is exposed by `Version()`.
 
 ## [Unreleased]
 
+## [1.8.0] - 2026-12-29
+
+### Added
+
+- `IsTLSSuite` reports whether a name is a whole cipher suite, so a fragment such as `ECDHE-RSA`
+  can be told apart from a suite.
+- TLS cipher suite names (IANA and OpenSSL forms) are classified through their components: a
+  quantum-vulnerable key exchange makes a suite `vulnerable`, and a TLS 1.3 suite names no key
+  exchange, so it is `unassessed` unless another entry of the finding states one.
+- In a TLS finding, a cipher or hash alone (`AES-128-GCM`) is `unassessed` like a TLS 1.3 suite,
+  not `not_applicable`, unless another entry states the key exchange.
+- A TLS finding is read as one list of entries from all its fields, including lists written as code
+  and rustls suite names, and judged by its worst entry on both axes. Results for TLS findings change,
+  mostly stricter (a PSK suite becomes `not_applicable`, a suite's MAC hash is judged as a keyed
+  use); other findings, including other `protocolType`s, read as before.
+- A cipher-list keyword that names a key exchange or authentication (`kRSA`, `EECDH+AESGCM`) reads
+  as that family; keywords such as `HIGH` stay `unassessed`, and an entry the list switches off
+  (`!RC4`, `-RC4`) is skipped. The RFC 8998 SM suites (`TLS_SM4_GCM_SM3`) are read too.
+- `ClassifyClassical` judges TLS and SSL protocol versions (SSL 2.0 and 3.0 `broken`, TLS 1.0 and
+  1.1 `deprecated`), also when the finding states nothing else, and NULL, export and anonymous
+  suites (`broken`). The new `Component` field says which version or suite property decided.
+- A protocol version names no key exchange, so like a TLS 1.3 suite it is `unassessed` to PQC unless
+  another entry states one; `ClassifyClassical` still judges it, also when written `TLS 1.0`.
+- Cipher-list keywords that enable NULL, anonymous or export suites (`eNULL`, `aNULL`, `EXP`) are
+  `broken`; a version keyword in a cipher list (`TLSv1.2`) selects suites and states no version.
+- A bare `protocolVersion` is read with `protocolName` before `protocolType`, so `SSL` and `3.0` is
+  SSL 3.0 (`broken`). DTLS 1.0 is `deprecated` and DTLS 1.2 and 1.3 are `acceptable`, each by its
+  own rule, not as the TLS version of the same number.
+- `TLS_NULL_WITH_NULL_NULL` is `broken`. A version joined to other words by spaces in
+  `algorithmName` (`TLS1.2 PRF`) states no version and no longer makes a finding a TLS finding.
+- A key-agreement finding named by a TLS ffdhe group (`ffdhe2048` to `ffdhe8192`) is classified as
+  DH, so it is `vulnerable` instead of `unassessed`.
+- Static RSA cipher suites (`TLS_RSA_WITH_*`, `TLS_RSA_PSK_WITH_*`, `AES128-GCM-SHA256`, `kRSA`) are
+  `deprecated` for their lack of forward secrecy (RFC 9325 Sec. 4.1), reported as the `static-rsa`
+  component. They were `unassessed`; a suite already broken stays broken.
+- `MigrationPriority` ranks findings declared in configuration files, certificates and keys under
+  the new `configured` reachability. Set `Finding.AssetType` and `Finding.HybridOffered` so they are
+  ranked by their use.
+
 ### Fixed
 
 - `ClassifyClassical` no longer reads a suffixed hash name such as `SHA-256d` or `SHA-512d` as SHA-1. It was
   reported `broken`; it is now `unassessed` with `identity` missing, since the suffix names no known variant.
+- `Resolve` now runs in linear time on a spelling ending in a long run of digits. A 1 MiB run used to
+  take seconds, so every call that reads a name could be stalled by one oversized value.
+- The classical reason for ChaCha20 and Salsa20 no longer quotes the AES text. Their status is
+  unchanged.
 
 ## [1.7.0] - 2026-12-28
 
@@ -203,7 +246,8 @@ The dataset version is the module tag (`vX.Y.Z`) and is exposed by `Version()`.
   families.
 - `Classify` also reads a certificate's `certificateAlgorithm` and `signatureAlgorithm`.
 
-[Unreleased]: https://github.com/scanoss/crypto-pqc-dataset/compare/v1.7.0...HEAD
+[Unreleased]: https://github.com/scanoss/crypto-pqc-dataset/compare/v1.8.0...HEAD
+[1.8.0]: https://github.com/scanoss/crypto-pqc-dataset/compare/v1.7.0...v1.8.0
 [1.7.0]: https://github.com/scanoss/crypto-pqc-dataset/compare/v1.6.0...v1.7.0
 [1.6.0]: https://github.com/scanoss/crypto-pqc-dataset/compare/v1.5.0...v1.6.0
 [1.5.0]: https://github.com/scanoss/crypto-pqc-dataset/compare/v1.4.0...v1.5.0
