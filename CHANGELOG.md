@@ -8,6 +8,11 @@ The dataset version is the module tag (`vX.Y.Z`) and is exposed by `Version()`.
 
 ## [Unreleased]
 
+### Fixed
+
+- `ClassifyClassical` no longer reads a suffixed hash name such as `SHA-256d` or `SHA-512d` as SHA-1. It was
+  reported `broken`; it is now `unassessed` with `identity` missing, since the suffix names no known variant.
+
 ## [1.7.0] - 2026-12-28
 
 ### Added

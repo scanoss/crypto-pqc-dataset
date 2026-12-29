@@ -213,11 +213,14 @@ func walkName(name string) []classicalPart {
 	maxParts := max(d.maxParts, d.dhGroups.maxParts)
 	var parts []classicalPart
 	afterUnparameterised := false
+	// prev is the run read just before words[i]; its parts start at prevAt.
+	prev, prevAt := "", 0
 	for i := 0; i < len(words); {
 		j := min(len(words), i+maxParts)
 		for ; j > i; j-- {
 			run := strings.Join(words[i:j], "-")
 			if f, ok := resolvePart(run); ok {
+				prev, prevAt = run, len(parts)
 				parts = append(parts, expandAlias(f, run)...)
 				afterUnparameterised = !f.TakesParameter
 				break
@@ -228,6 +231,13 @@ func walkName(name string) []classicalPart {
 			continue
 		}
 		word := normalize(words[i])
+		if prev != "" {
+			// Read the misread stem as the family it is a prefix of, with the
+			// rest of the word unknown, as if a separator stood there.
+			if g, joined, ok := stemOfAnother(prev, parts[prevAt].family, word); ok {
+				parts = append(parts[:prevAt], expandAlias(g, joined)...)
+			}
+		}
 		switch {
 		case ignorableParts[word]:
 		case isNumber(word) && !afterUnparameterised:
@@ -237,9 +247,25 @@ func walkName(name string) []classicalPart {
 		if !isNumber(word) {
 			afterUnparameterised = false
 		}
+		prev = ""
 		i++
 	}
 	return parts
+}
+
+// stemOfAnother gives the family run spells with the digits that start a digits-then-letters
+// word, when that is another family's exact name that extends run: "SHA-256d".
+func stemOfAnother(run string, f Family, word string) (Family, string, bool) {
+	n := 0
+	for n < len(word) && isDigit(word[n]) {
+		n++
+	}
+	if n == 0 || n == len(word) || strings.ContainsFunc(word[n:], func(r rune) bool { return r >= '0' && r <= '9' }) {
+		return Family{}, "", false
+	}
+	joined := run + "-" + word[:n]
+	g, parameter, ok := Resolve(joined)
+	return g, joined, ok && parameter == 0 && g.Name != f.Name && strings.HasPrefix(normalize(g.Name), normalize(run))
 }
 
 // resolvePart resolves a spelling to its family, or to DH when it names a
