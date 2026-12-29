@@ -45,21 +45,32 @@ var tlsInvariantFacts = []map[string]string{
 // tlsInvariantFields are the fields whose entries bound a TLS finding.
 var tlsInvariantFields = []string{"algorithmName", "algorithmFamily", "signatureAlgorithm", "protocolCipherSuites"}
 
-// tlsVerdict is a finding's PQC result, unassessed when not classified.
+// tlsVerdict is a finding's result on both axes, unassessed when not classified.
 type tlsVerdict struct {
-	pqc Status
+	pqc       Status
+	classical ClassicalStatus
+	identity  bool
+	// lacksFact is a missing key_bits or curve.
+	lacksFact bool
 }
 
 func tlsVerdictOf(m map[string]string) tlsVerdict {
-	v := tlsVerdict{pqc: Unassessed}
+	v := tlsVerdict{pqc: Unassessed, classical: ClassicalUnassessed}
 	if f, ok := Classify(m); ok {
 		v.pqc = f.PQCStatus
+	}
+	if c, ok := ClassifyClassical(m); ok {
+		v.classical = c.Status
+		v.identity = slices.Contains(c.Missing, FactIdentity)
+		v.lacksFact = slices.Contains(c.Missing, FactKeyBits) || slices.Contains(c.Missing, FactCurve)
+	} else {
+		v.identity = true
 	}
 	return v
 }
 
-// No TLS finding reads more favorably on PQC than its worst entry read alone, and
-// Classify and AssetFromMetadata agree; an entry naming no key exchange bounds only with none stated.
+// No TLS finding reads better, on either axis, than its worst entry read alone (an entry naming
+// no key exchange bounds PQC only when none is stated), and Classify and AssetFromMetadata agree.
 func TestTLSWorstPartBoundsEveryResult(t *testing.T) {
 	alone := map[string]tlsVerdict{}
 	combinations, violations := 0, 0
@@ -113,10 +124,22 @@ func checkInvariant(t *testing.T, finding map[string]string, alone map[string]tl
 				one[k] = finding[k]
 			}
 			maps.DeleteFunc(one, func(_, v string) bool { return v == "" })
-			part := verdictOnce(alone, one)
+			maps.DeleteFunc(bare, func(_, v string) bool { return v == "" })
+			part, bareVerdict := verdictOnce(alone, one), verdictOnce(alone, bare)
 			namesNone := slices.ContainsFunc(readTLS(one), func(p tlsPart) bool { _, n := p.keyExchange(); return n })
 			if pqcRank[got.pqc] > pqcRank[part.pqc] && (!namesNone || !stated) {
 				report("%v: PQC %s, more favorable than %s=%q alone (%s)", finding, got.pqc, field, entry, part.pqc)
+			}
+			// A finding missing a size or curve is bounded by the entry read without them.
+			bound := part.classical
+			if got.classical == ClassicalUnassessed && got.lacksFact {
+				bound = bareVerdict.classical
+			}
+			if classicalRank[got.classical] < classicalRank[bound] {
+				report("%v: classical %s, more favorable than %s=%q alone (%s)", finding, got.classical, field, entry, part.classical)
+			}
+			if part.identity && !got.identity {
+				report("%v: %s=%q spells nothing known, and Missing lacks identity", finding, field, entry)
 			}
 		}
 	}

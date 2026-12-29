@@ -148,10 +148,14 @@ whole suite (`RC4`, `ECDHE`) selects suites it does not name, so it never reads 
 
 - PQC: `vulnerable`, `unassessed`, `hybrid`, `safe`, `not_applicable`. A word that spells nothing
   counts as `unassessed`.
+- Classical: `broken`, `deprecated`, `unassessed`, `acceptable`. A broken or deprecated entry still
+  decides beside a word that spells nothing, with `identity` in `Missing`.
 
 So `ML-KEM-768` beside the suite `TLS_RSA_WITH_AES_128_CBC_SHA` is `vulnerable` by RSA, and
-`TLS_AES_128_GCM_SHA256` beside `RC4-SHA` is `vulnerable` by RSA. On a tie the first entry in field
-order decides.
+`TLS_AES_128_GCM_SHA256` beside `RC4-SHA` is `vulnerable` by RSA and classically `broken` by RC4. On
+a tie the first entry in field order decides. When the result comes from a cipher suite rather than
+the finding's own algorithm name, the classical `Reason` names the suite, so ECDH on a finding named
+`AES-128-GCM` is explained.
 
 | Name | Result | Why |
 |---|---|---|
@@ -163,8 +167,10 @@ order decides.
 A TLS 1.3 suite says nothing about the key exchange: the connection's supported groups decide it.
 It counts as `unassessed` unless another entry states the key exchange: a group (`X25519` is
 `vulnerable`, `X25519MLKEM768` is `hybrid`), a key-exchange family, a post-quantum KEM, or a suite
-that names its key exchange. A cipher or hash alone (`AES-128-GCM` in a TLS finding) names no key
-exchange either, so it is `unassessed` too, unless another entry states one, as a PSK suite does.
+that names its key exchange. Classically it is judged by its cipher and hash. A cipher or hash alone
+(`AES-128-GCM` in a TLS finding) names no key exchange either, so it is `unassessed` too, unless
+another entry states one, as a PSK suite does. A key size or curve is
+the finding's own algorithm's, never that of `signatureAlgorithm` or `certificateAlgorithm`.
 
 OpenSSL names its suites key exchange first and leaves it out for RSA key transport, so an OpenSSL
 name that opens with no key exchange is RSA. That reading holds only when every cipher and MAC is
@@ -337,8 +343,9 @@ for _, c := range a.Citations {
 | `acceptable` | No rule rules it out at the size the finding states. |
 | `unassessed` | The dataset does not know the algorithm, has no classical rule for its family yet, or needs a fact the finding does not carry. Never stored in the data. |
 
-`ok` is false exactly when `Classify`'s is; the assessment is then `unassessed`, still with the dataset
-version. A minor version may add statuses, so handle a value you do not know.
+`ok` is false exactly when `Classify`'s is and, on a TLS finding, no entry is known; the assessment
+is then `unassessed`, still with the dataset version. A minor version may add statuses, so handle a
+value you do not know.
 
 How a finding is read:
 
@@ -359,6 +366,10 @@ How a finding is read:
   cannot be told apart from a signature or a collision-resistant use, so it reads as one: `broken`.
 - **Modes only when stated.** ECB is read from `algorithmMode` or a word of the name
   (`AES/ECB/PKCS5Padding`). A finding that states no mode is judged on its cipher alone.
+- **Cipher suites by component.** A suite is judged by its worst component. Its hash is keyed, used
+  in HMAC or in the PRF or HKDF, so the `SHA` of `AES256-SHA` (HMAC-SHA1) is `deprecated`, not
+  `broken`. The curve and key sizes are negotiated, never in the name, so an ECDHE or RSA suite is
+  `unassessed`, missing `curve` or `key_bits`, unless another component is worse.
 - **Unknown words.** A word that spells no algorithm, mode or parameter keeps the finding from being
   `acceptable` (`unassessed`, missing `identity`), but never hides a broken or deprecated part.
 
