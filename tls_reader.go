@@ -13,14 +13,14 @@ import (
 // ClassifyClassical and AssetFromMetadata all judge.
 
 // tlsFields are the fields readTLS reads, in the order a tie is decided.
-var tlsFields = append(slices.Clone(familySources), "protocolCipherSuites")
+var tlsFields = append(slices.Clone(familySources), "protocolCipherSuites", "protocolVersion")
 
 // pqcRank orders PQC statuses from least to most favorable: a TLS finding is
 // as good as its worst part.
 var pqcRank = map[Status]int{Vulnerable: 0, Unassessed: 1, Hybrid: 2, Safe: 3, NotApplicable: 4}
 
 // isTLSFinding reports a protocolType of tls, ssl or dtls or, with none, a
-// cipher list or an IANA suite in algorithmName.
+// cipher list, a protocol version or an IANA suite.
 func isTLSFinding(metadata map[string]string) bool {
 	t := mustTLS()
 	if protocol := normalize(metadata["protocolType"]); protocol != "" {
@@ -30,10 +30,27 @@ func isTLSFinding(metadata map[string]string) bool {
 		return true
 	}
 	spellsTLS := func(entry string) bool {
-		_, suite := t.parseSuite(strings.TrimLeft(entry, "!-"), false)
-		return suite
+		e := strings.TrimLeft(entry, "!-")
+		_, suite := t.parseSuite(e, false)
+		return suite || t.isProtocol(e)
 	}
-	return slices.ContainsFunc(listEntries(metadata["algorithmName"]), spellsTLS)
+	names := listEntries(metadata["algorithmName"])
+	if versionIsWord("algorithmName", metadata["algorithmName"]) {
+		names = slices.DeleteFunc(names, t.isProtocol)
+	}
+	return slices.ContainsFunc(names, spellsTLS) ||
+		slices.ContainsFunc(listEntries(metadata["protocolVersion"]), t.isProtocol)
+}
+
+func (t *tlsData) isProtocol(entry string) bool {
+	_, ok := t.version(entry)
+	return ok
+}
+
+// version gives the protocol version an entry spells.
+func (t *tlsData) version(entry string) (string, bool) {
+	name, ok := t.protocols[normalize(entry)]
+	return name, ok
 }
 
 // listEntries splits a field the one way every TLS field is split. List
@@ -49,8 +66,19 @@ func listEntries(v string) []string {
 	return out
 }
 
+// versionIsWord reports a field whose version entries are no versions: an
+// algorithmName of words joined by spaces alone ("TLS1.2 PRF").
+func versionIsWord(field, v string) bool {
+	return field == "algorithmName" && !strings.ContainsFunc(v, isListPunctuation) && len(listEntries(v)) > 1
+}
+
 func isListSeparator(r rune) bool {
-	return strings.ContainsRune(":,;[]{}'\"", r) || unicode.IsSpace(r)
+	return isListPunctuation(r) || unicode.IsSpace(r)
+}
+
+// isListPunctuation reports a separator that makes a value a list, not words.
+func isListPunctuation(r rune) bool {
+	return strings.ContainsRune(":,;[]{}'\"", r)
 }
 
 // tlsPart is one entry of one field of a TLS finding and what it is.
@@ -76,6 +104,9 @@ type suiteReading struct {
 	noKeyExchange bool
 }
 
+// versionReading is a TLS or SSL protocol version, by its tls.yaml name.
+type versionReading struct{ name string }
+
 // switchedOffReading is a "!" or "-" entry: named as not in use, so never judged.
 type switchedOffReading struct{}
 
@@ -88,6 +119,7 @@ type unknownReading struct{}
 
 func (algorithmReading) isTLSReading()     {}
 func (suiteReading) isTLSReading()         {}
+func (versionReading) isTLSReading()       {}
 func (switchedOffReading) isTLSReading()   {}
 func (protocolLabelReading) isTLSReading() {}
 func (unknownReading) isTLSReading()       {}
@@ -96,27 +128,55 @@ func (unknownReading) isTLSReading()       {}
 // read the same way whatever field holds it.
 func readTLS(metadata map[string]string) []tlsPart {
 	keyed := classicalKeyed[strings.ToLower(strings.TrimSpace(metadata["algorithmPrimitive"]))]
+	var protocols []string
+	if v := strings.TrimSpace(metadata["protocolType"]); mustTLS().protocolTypes[normalize(v)] {
+		protocols = append(protocols, v)
+	}
+	protocols = append(protocols, "tls")
 	var parts []tlsPart
 	for _, field := range tlsFields {
+		wordy := versionIsWord(field, metadata[field])
 		for _, entry := range listEntries(metadata[field]) {
-			parts = append(parts, tlsPart{field: field, spelling: entry, reading: readEntry(entry, field, keyed)})
+			reading := readEntry(entry, field, protocols, keyed)
+			if _, version := reading.(versionReading); version && wordy {
+				reading = unknownReading{} // never better than unassessed, with identity missing
+			}
+			parts = append(parts, tlsPart{field: field, spelling: entry, reading: reading})
 		}
 	}
 	return parts
 }
 
-func readEntry(entry, field string, keyed bool) tlsReading {
+// readEntry reads one entry; protocols are the labels a bare version number is
+// tried with, in order: protocolType, then tls.
+func readEntry(entry, field string, protocols []string, keyed bool) tlsReading {
 	t := mustTLS()
+	cipherList := field == "protocolCipherSuites"
 	if strings.HasPrefix(entry, "!") || strings.HasPrefix(entry, "-") {
 		return switchedOffReading{}
 	}
 	if t.protocolTypes[normalize(entry)] {
 		return protocolLabelReading{}
 	}
+	if name, ok := t.version(entry); ok {
+		if cipherList {
+			// An OpenSSL selector ("TLSv1.2"): the suites of a version, not the protocol.
+			return algorithmReading{selects: true}
+		}
+		return versionReading{name}
+	}
+	// A bare version number is read with the first label that has it ("SSL" and "3.0").
+	if field == "protocolVersion" {
+		for _, protocol := range protocols {
+			if name, ok := t.protocols[normalize(protocol+"v"+entry)]; ok {
+				return versionReading{name}
+			}
+		}
+	}
 	if suite, ok := t.parseSuite(entry, true); ok {
 		return suiteReading{components: suite, noKeyExchange: t.namesNoKeyExchange(entry)}
 	}
-	if field == "protocolCipherSuites" {
+	if cipherList {
 		if parts, ok := t.readKeywords(entry, keyed); ok {
 			return algorithmReading{parts: parts, selects: true}
 		}
@@ -131,7 +191,7 @@ func readEntry(entry, field string, keyed bool) tlsReading {
 		parts = []classicalPart{{family: f, run: entry, keyed: keyed}}
 	}
 	parts = slices.DeleteFunc(parts, func(p classicalPart) bool { return isParameterWord(p.unknown) })
-	return algorithmReading{parts: parts, selects: field == "protocolCipherSuites"}
+	return algorithmReading{parts: parts, selects: cipherList}
 }
 
 // readKeywords reads a cipher-list entry made of OpenSSL keywords, joined by
@@ -170,11 +230,13 @@ func (t *tlsData) namesNoKeyExchange(suite string) bool {
 	return ianaSuite.MatchString(suite) && !slices.ContainsFunc(strings.Split(suite, "_"), func(w string) bool { return normalize(w) == "WITH" })
 }
 
-// keyExchange reports whether the part states the connection's key exchange
-// and whether it is one that names none (a TLS 1.3 suite, a cipher or hash alone).
+// keyExchange reports whether the part states the connection's key exchange and
+// whether it names none (a TLS 1.3 suite, a protocol version, a cipher or hash alone).
 func (p *tlsPart) keyExchange() (states, namesNone bool) {
 	t := mustTLS()
 	switch r := p.reading.(type) {
+	case versionReading:
+		return false, true
 	case suiteReading:
 		return !r.noKeyExchange, r.noKeyExchange
 	case algorithmReading:
@@ -196,7 +258,8 @@ func isParameterWord(w string) bool {
 	return isNumber(w) || (len(w) > 1 && w[0] == 'V' && isNumber(w[1:])) || w == "PKCS1" || w == "PSS" || w == "OAEP"
 }
 
-// pqc judges the part alone; judged is false for a switched-off entry.
+// pqc judges the part alone; judged is false for a switched-off entry and a
+// protocol version, which only names no key exchange (see keyExchange).
 func (p *tlsPart) pqc() (f Family, status Status, judged bool) {
 	switch r := p.reading.(type) {
 	case algorithmReading:
@@ -262,12 +325,12 @@ func classifyTLSParts(metadata map[string]string, parts []tlsPart) (worst Family
 	rank := 0
 	stated, unstated := false, false
 	for i := range parts {
+		states, namesNone := parts[i].keyExchange()
+		stated, unstated = stated || states, unstated || namesNone
 		f, s, judged := parts[i].pqc()
 		if !judged {
 			continue
 		}
-		states, namesNone := parts[i].keyExchange()
-		stated, unstated = stated || states, unstated || namesNone
 		if r := pqcRank[s]; status == "" || r < rank {
 			worst, status, rank, from = f, s, r, &parts[i]
 		}
@@ -313,6 +376,9 @@ func classicalTLS(parts []tlsPart, algorithmName string) (out []classicalPart, k
 			known = true
 		case suiteReading:
 			out = append(out, withSource(partsOfSuite(r.components), source, isOtherAsset(parts[i].field))...)
+			known = true
+		case versionReading:
+			out = append(out, classicalPart{component: r.name})
 			known = true
 		case unknownReading:
 			out = append(out, classicalPart{unknown: parts[i].spelling})
@@ -376,8 +442,8 @@ func familiesOf(r tlsReading) []Family {
 	return out
 }
 
-// oneAlgorithm reports parts that, besides switched-off entries and protocol
-// labels, are algorithm names of one family with no unknown word.
+// oneAlgorithm reports parts that, besides protocol versions and switched-off
+// entries, are algorithm names of one family with no unknown word.
 func oneAlgorithm(parts []tlsPart) bool {
 	var families []string
 	for i := range parts {

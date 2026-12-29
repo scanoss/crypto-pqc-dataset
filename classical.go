@@ -64,10 +64,12 @@ type Citation struct {
 // ClassicalAssessment is the classical security of one finding.
 type ClassicalAssessment struct {
 	Status ClassicalStatus
-	// Family is the family whose rule decided Status: the most severe
-	// algorithm the finding names, Classify's family on a tie. Empty when no
-	// family is known.
+	// Family is the family whose rule decided Status (Classify's on a tie); empty when no family
+	// is known or Component decided.
 	Family string
+	// Component is what decided Status when it is no family: a protocol
+	// version ("TLS 1.0"). Empty otherwise.
+	Component string
 	// Reason says why, in English.
 	Reason string
 	// Citations are set on ClassicalBroken and ClassicalDeprecated, and
@@ -124,7 +126,7 @@ func ClassifyClassical(metadata map[string]string) (ClassicalAssessment, bool) {
 	if worst == nil {
 		return out, true
 	}
-	out.Status, out.Family, out.Reason, out.Missing = worst.status, worst.family, worst.reason, missing
+	out.Status, out.Family, out.Component, out.Reason, out.Missing = worst.status, worst.family, worst.component, worst.reason, missing
 	if worst.source != "" {
 		out.Reason += " (from " + worst.source + ")"
 	}
@@ -151,7 +153,9 @@ type classicalPart struct {
 	run string
 	// unknown is a word that spells no algorithm, cipher mode or parameter.
 	unknown string
-	keyed   bool
+	// component is a protocol version, judged by the rules that name it.
+	component string
+	keyed     bool
 	// source names the cipher suite a TLS part was read from (see suiteSource).
 	source string
 	// selects marks a cipher-list entry that selects suites it does not name.
@@ -403,6 +407,7 @@ type classicalData struct {
 type classicalVerdict struct {
 	status    ClassicalStatus
 	family    string
+	component string
 	reason    string
 	citations []Citation
 	missing   []Fact
@@ -427,18 +432,30 @@ func (cl *classicalData) worstOf(parts []classicalPart, facts *classicalFacts, m
 	return worst, missing
 }
 
-// beats reports a verdict more severe than w or, on a tie, of Classify's family.
+// beats reports a verdict more severe than w or, on a tie, of Classify's
+// family; with no such family, a family beats a protocol component.
 func (v *classicalVerdict) beats(w *classicalVerdict, mainFamily string) bool {
 	if r, s := classicalRank[v.status], classicalRank[w.status]; r != s {
 		return r > s
 	}
-	return mainFamily != "" && v.family == mainFamily && w.family != mainFamily
+	if mainFamily != "" {
+		return v.family == mainFamily && w.family != mainFamily
+	}
+	return v.family != "" && w.family == "" && w.component != ""
 }
 
 // judge runs the rules that name the part's family, in order; the first one
 // whose conditions hold decides, and one that needs a missing fact makes the
 // part unassessed.
 func (cl *classicalData) judge(p *classicalPart, facts *classicalFacts) classicalVerdict {
+	if p.component != "" {
+		for i := range cl.Rules {
+			if r := &cl.Rules[i]; slices.Contains(r.Protocols, p.component) {
+				return classicalVerdict{status: r.Status, component: p.component, reason: r.Reason, citations: r.citations}
+			}
+		}
+		return classicalVerdict{status: ClassicalUnassessed, component: p.component, reason: p.component + " has no classical assessment yet"}
+	}
 	if p.family.Name == "" {
 		reason := fmt.Sprintf("%q spells no known algorithm", p.unknown)
 		if p.selects {
@@ -467,6 +484,7 @@ func (cl *classicalData) judge(p *classicalPart, facts *classicalFacts) classica
 // classicalRule is one row of classical.yaml.
 type classicalRule struct {
 	Families     []string            `yaml:"families"`
+	Protocols    []string            `yaml:"protocols"`
 	MinKeyBits   int                 `yaml:"min_key_bits"`
 	MinCurveBits int                 `yaml:"min_curve_bits"`
 	Modes        []string            `yaml:"modes"`
@@ -597,27 +615,11 @@ func isFamilyName(d *dataset, name string) bool {
 }
 
 func (r *classicalRule) validate(d *dataset, sources map[string]classicalSource, used map[string]bool) error {
-	switch {
-	case len(r.Families) == 0:
-		return fmt.Errorf("names no family")
-	case !storedClassical[r.Status]:
-		return fmt.Errorf("invalid status %q (unassessed is never stored)", r.Status)
-	case r.Reason == "":
-		return fmt.Errorf("reason is required")
-	case r.Status != ClassicalAcceptable && len(r.Citations) == 0:
-		return fmt.Errorf("a %s rule needs a citation", r.Status)
-	case r.MinKeyBits < 0 || r.MinCurveBits < 0:
-		return fmt.Errorf("negative min_key_bits or min_curve_bits")
+	if err := r.validateShape(); err != nil {
+		return err
 	}
-	for _, name := range r.Families {
-		if !isFamilyName(d, name) {
-			return fmt.Errorf("unknown family %q (use the family name, not an alias)", name)
-		}
-	}
-	for _, m := range r.Modes {
-		if !cipherModes[m] {
-			return fmt.Errorf("unknown cipher mode %q", m)
-		}
+	if err := r.validateNames(d); err != nil {
+		return err
 	}
 	for _, c := range r.Citations {
 		s, ok := sources[c.Source]
@@ -630,16 +632,66 @@ func (r *classicalRule) validate(d *dataset, sources map[string]classicalSource,
 	return nil
 }
 
+// validateShape checks that the rule names one kind of thing and has a
+// stored status, a reason and the citations its status needs.
+func (r *classicalRule) validateShape() error {
+	named := 0
+	for _, l := range [][]string{r.Families, r.Protocols} {
+		if len(l) > 0 {
+			named++
+		}
+	}
+	switch {
+	case named != 1:
+		return fmt.Errorf("names no family or protocol, or both of them")
+	case len(r.Families) == 0 && !r.unconditional():
+		return fmt.Errorf("a protocol rule takes no conditions")
+	case !storedClassical[r.Status]:
+		return fmt.Errorf("invalid status %q (unassessed is never stored)", r.Status)
+	case r.Reason == "":
+		return fmt.Errorf("reason is required")
+	case r.Status != ClassicalAcceptable && len(r.Citations) == 0:
+		return fmt.Errorf("a %s rule needs a citation", r.Status)
+	case r.MinKeyBits < 0 || r.MinCurveBits < 0:
+		return fmt.Errorf("negative min_key_bits or min_curve_bits")
+	}
+	return nil
+}
+
+// validateNames checks every family, protocol and mode the rule names.
+func (r *classicalRule) validateNames(d *dataset) error {
+	for _, name := range r.Families {
+		if !isFamilyName(d, name) {
+			return fmt.Errorf("unknown family %q (use the family name, not an alias)", name)
+		}
+	}
+	t := mustTLS()
+	for _, name := range r.Protocols {
+		if !slices.Contains(t.protocolNames, name) {
+			return fmt.Errorf("unknown protocol %q (use the name in tls.yaml)", name)
+		}
+	}
+	for _, m := range r.Modes {
+		if !cipherModes[m] {
+			return fmt.Errorf("unknown cipher mode %q", m)
+		}
+	}
+	return nil
+}
+
 // shadows reports whether r, being unconditional, decides every family the
 // later rule other names.
 func (r *classicalRule) shadows(other *classicalRule) bool {
 	if !r.unconditional() {
 		return false
 	}
-	for _, name := range other.Families {
-		if !slices.Contains(r.Families, name) {
-			return false
+	covers := func(mine, theirs []string) bool {
+		for _, name := range theirs {
+			if !slices.Contains(mine, name) {
+				return false
+			}
 		}
+		return true
 	}
-	return true
+	return covers(r.Families, other.Families) && covers(r.Protocols, other.Protocols)
 }

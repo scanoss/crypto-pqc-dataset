@@ -1,15 +1,16 @@
 # Copyright (c) 2026 SCANOSS
 # SPDX-License-Identifier: MIT
 #
-# Classical security of algorithm families: the second axis beside
-# pqc_status. A rule names families (family names, not aliases), may add
+# Classical security of algorithm families: the second axis beside pqc_status.
+# A rule names families (family names, not aliases), or TLS protocol versions
+# (the names in tls.yaml, which take no conditions). A family rule may add
 # conditions, and gives a status: broken, deprecated or acceptable. The rules
-# for a family run in order and the first one whose conditions hold decides;
-# a condition that needs a fact the finding lacks (a key size, a curve) makes
+# for a family run in order and the first one whose conditions hold decides; a
+# condition that needs a fact the finding lacks (a key size, a curve) makes
 # the family unassessed, so a later rule never decides on missing data.
 # Unassessed is never stored: a family no rule names is unassessed. Every
-# broken or deprecated rule cites at least one source. The format is
-# described in README.md.
+# broken or deprecated rule cites at least one source. The format is described
+# in README.md.
 #
 # Conditions:
 #   min_key_bits    holds when the modulus is at least this many bits (needs key_bits)
@@ -53,12 +54,18 @@ sources:
   rfc6151:
     document: "RFC 6151, Updated Security Considerations for the MD5 Message-Digest and the HMAC-MD5 Algorithms"
     url: "https://www.rfc-editor.org/rfc/rfc6151"
+  rfc6176:
+    document: "RFC 6176, Prohibiting Secure Sockets Layer (SSL) Version 2.0"
+    url: "https://www.rfc-editor.org/rfc/rfc6176"
   rfc6649:
     document: "RFC 6649, Deprecate DES, RC4-HMAC-EXP, and Other Weak Cryptographic Algorithms in Kerberos"
     url: "https://www.rfc-editor.org/rfc/rfc6649"
   rfc7465:
     document: "RFC 7465, Prohibiting RC4 Cipher Suites"
     url: "https://www.rfc-editor.org/rfc/rfc7465"
+  rfc7568:
+    document: "RFC 7568, Deprecating Secure Sockets Layer Version 3.0"
+    url: "https://www.rfc-editor.org/rfc/rfc7568"
   rfc8018:
     document: "RFC 8018, PKCS #5: Password-Based Cryptography Specification Version 2.1"
     url: "https://www.rfc-editor.org/rfc/rfc8018"
@@ -68,6 +75,12 @@ sources:
   rfc8551:
     document: "RFC 8551, Secure/Multipurpose Internet Mail Extensions (S/MIME) Version 4.0 Message Specification"
     url: "https://www.rfc-editor.org/rfc/rfc8551"
+  rfc8996:
+    document: "RFC 8996, Deprecating TLS 1.0 and TLS 1.1"
+    url: "https://www.rfc-editor.org/rfc/rfc8996"
+  rfc9325:
+    document: "RFC 9325 (BCP 195), Recommendations for Secure Use of Transport Layer Security (TLS) and Datagram Transport Layer Security (DTLS)"
+    url: "https://www.rfc-editor.org/rfc/rfc9325"
   rfc9155:
     document: "RFC 9155, Deprecating MD5 and SHA-1 Signature Hashes in TLS 1.2 and DTLS 1.2"
     url: "https://www.rfc-editor.org/rfc/rfc9155"
@@ -231,3 +244,35 @@ rules:
   - families: [Hybrid, X25519MLKEM768, SecP256r1MLKEM768, SecP384r1MLKEM1024, X-Wing, Composite-ML-KEM, Composite-ML-DSA]
     status: acceptable
     reason: "a hybrid is classically secure while either half is; the halves a name spells are judged on their own"
+
+  # TLS, SSL and DTLS protocol versions.
+  - protocols: ["SSL 2.0"]
+    status: broken
+    reason: "SSL 2.0 does not protect its handshake, so an attacker downgrades the cipher suite, and its MAC relies on MD5; it must not be negotiated"
+    citations:
+      - {source: rfc6176, section: "Sec. 2 and Sec. 3"}
+      - {source: rfc9325, section: "Sec. 3.1.1"}
+  - protocols: ["SSL 3.0"]
+    status: broken
+    reason: "SSLv3 is comprehensively broken: its CBC padding lets an attacker recover plaintext (POODLE) and its only widely used stream cipher is RC4; it must not be used"
+    citations:
+      - {source: rfc7568, section: "Sec. 3 and Sec. 4.1"}
+      - {source: rfc9325, section: "Sec. 3.1.1"}
+  - protocols: ["TLS 1.0", "TLS 1.1"]
+    status: deprecated
+    reason: "TLS 1.0 and TLS 1.1 must not be used or negotiated"
+    citations:
+      - {source: rfc8996, section: "Sec. 4 and Sec. 5"}
+      - {source: rfc9325, section: "Sec. 3.1.1"}
+  - protocols: ["TLS 1.2", "TLS 1.3"]
+    status: acceptable
+    reason: "implementations must support TLS 1.2 and should support TLS 1.3 and, when implemented, must prefer it (RFC 9325, Sec. 3.1.1); the cipher suite is judged on its own"
+  - protocols: ["DTLS 1.0"]
+    status: deprecated
+    reason: "DTLS 1.0 corresponds to TLS 1.1 and must not be negotiated"
+    citations:
+      - {source: rfc8996, section: "Sec. 6"}
+      - {source: rfc9325, section: "Sec. 3.1.2"}
+  - protocols: ["DTLS 1.2", "DTLS 1.3"]
+    status: acceptable
+    reason: "implementations must support DTLS 1.2 and should support DTLS 1.3 and, when implemented, must prefer it (RFC 9325, Sec. 3.1.2); the cipher suite is judged on its own"
