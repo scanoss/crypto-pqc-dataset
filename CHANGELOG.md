@@ -8,6 +8,43 @@ The dataset version is the module tag (`vX.Y.Z`) and is exposed by `Version()`.
 
 ## [Unreleased]
 
+## [1.9.0] - 2027-01-01
+
+On December 30, 2026 NIST replaced the 2030 and 2035 dates of IR 8547 with
+[dates by curve and key size](https://csrc.nist.gov/projects/crypto-transitions/timelines). This
+release gives each finding its own date.
+
+**The family calls still return the superseded IR 8547 dates**, because one family can have several of
+the new ones: `Family.Deadlines`, `Family.Deadline`, `Family.EarliestDeadline`, and `MigrationPriority`
+without `Finding.Asset`. For the new dates, build the asset with `AssetFromMetadata` and use
+`NISTDeadline`, `DeadlinesOf`, or `MigrationPriority` with `Finding.Asset` set.
+
+### Added
+
+- `NISTDeadline(asset)` gives NIST's current dates for one finding:
+
+  | Algorithm | Deprecated | Disallowed |
+  |---|---|---|
+  | ECDSA and ECDH on P-256, Ed25519 | already | after 2027 |
+  | ECDSA and ECDH on P-384 and P-521, Ed448, RSA and safe-prime DH from 2048 bits | after 2028 | after 2032 |
+  | Static RSA TLS suites (`TLS_RSA_WITH_*`, `AES128-SHA`), RSA PKCS #1 v1.5 encryption | | already |
+
+  The README has the full table. If the curve or key size is unknown or contradictory, you get the
+  earliest dates that could apply, with `Inferred` set and the unknown facts in `Missing`. Algorithms
+  and curves NIST does not list, such as X25519 and secp256k1, and hybrids get no NIST date.
+- `DeadlinesOf(asset)` gives the current dates of every source (NIST and CNSA 2.0), the soonest first.
+- `Finding.Asset`: set it and `MigrationPriority` uses the finding's own dates. The result has two new
+  fields, `DeadlineInferred` and `AlreadyDisallowed`, and `Priority.Compare` puts what is already
+  disallowed first within its level. Levels and rules do not change.
+- The `nist-transitions` profile: `Assess` returns one more verdict for the public-key algorithms and
+  hybrids it covers. It does not cover hashes or TDEA, so keep using the older NIST profiles for those.
+  `Profile.SupersededBy` names the profile that replaces an older one.
+
+### Changed
+
+- `Finding`, `Priority` and `Profile` have new fields, so struct literals without field names no longer
+  compile. Write `Finding{Status: s, Family: f}`, not `Finding{s, f, ...}`.
+
 ## [1.8.0] - 2026-12-29
 
 ### Added
@@ -246,7 +283,8 @@ The dataset version is the module tag (`vX.Y.Z`) and is exposed by `Version()`.
   families.
 - `Classify` also reads a certificate's `certificateAlgorithm` and `signatureAlgorithm`.
 
-[Unreleased]: https://github.com/scanoss/crypto-pqc-dataset/compare/v1.8.0...HEAD
+[Unreleased]: https://github.com/scanoss/crypto-pqc-dataset/compare/v1.9.0...HEAD
+[1.9.0]: https://github.com/scanoss/crypto-pqc-dataset/compare/v1.8.0...v1.9.0
 [1.8.0]: https://github.com/scanoss/crypto-pqc-dataset/compare/v1.7.0...v1.8.0
 [1.7.0]: https://github.com/scanoss/crypto-pqc-dataset/compare/v1.6.0...v1.7.0
 [1.6.0]: https://github.com/scanoss/crypto-pqc-dataset/compare/v1.5.0...v1.6.0
