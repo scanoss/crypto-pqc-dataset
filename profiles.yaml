@@ -8,7 +8,10 @@
 # rule never approves on missing data. A rule may itself give unverified,
 # naming in missing the facts the source decides by that a scan cannot see
 # (operation, use_case). A profile gives no verdict on a family
-# none of its rules names. The format is described in README.md.
+# none of its rules names. superseded_by names the profile whose dates and
+# statuses replace this one's. The nist-transitions profile is the only place
+# that holds NIST's transition dates by curve and key size: NISTDeadline and
+# DeadlinesOf read them from it. The format is described in README.md.
 profiles:
   - id: nsa-pp-26-4956
     issuer: "NSA"
@@ -150,6 +153,7 @@ profiles:
     citation: "https://doi.org/10.6028/NIST.IR.8547"
     citation_kind: primary
     effective: 2026-10-21
+    superseded_by: nist-transitions
     rules:
       # Tables 2 and 4 cover 112 bits of classical security or more; below
       # that SP 800-131A already disallows, so this profile gives no verdict.
@@ -213,6 +217,7 @@ profiles:
     citation: "https://doi.org/10.6028/NIST.SP.800-131Ar3.ipd"
     citation_kind: primary
     effective: 2024-10-21
+    superseded_by: nist-transitions
     rules:
       - families: [3DES]
         outcome: disallowed
@@ -282,3 +287,83 @@ profiles:
       - families: [ML-DSA, SLH-DSA, LMS, XMSS]
         outcome: approved
         clause: "Table 3: ML-DSA, SLH-DSA, LMS, HSS, XMSS and XMSS^MT acceptable"
+
+  # Dates are for new use: signature generation and initiating key
+  # establishment. Verifying signatures and recomputing keys for data already
+  # protected stay allowed as legacy use afterwards. A rule with only
+  # disallowed_after is deprecated already: NIST gives no date for when that
+  # began. testdata/nist-crypto-status.json records the catalog rows.
+  - id: nist-transitions
+    issuer: "NIST"
+    title: "NIST Cryptographic Algorithm Transitions, Transition Timelines (December 30, 2026)"
+    citation: "https://csrc.nist.gov/projects/crypto-transitions/timelines"
+    citation_kind: primary
+    effective: 2026-12-30
+    rules:
+      - families: [ECDSA, EC, ECDH, MQV]
+        curves: [nist/P-224, nist/P-256, nist/K-233, nist/K-283, nist/B-233, nist/B-283]
+        outcome: deprecated
+        disallowed_after: 2027-12-31
+        clause: "ECDSA, ECDH and ECMQV on P-224, P-256, K-233, K-283, B-233 and B-283: deprecated now, disallowed after 2027 for new signatures and key establishment"
+      - families: [ECDSA, EC, ECDH, MQV]
+        curves: [nist/P-384, nist/P-521]
+        outcome: deprecated
+        deprecated_after: 2028-12-31
+        disallowed_after: 2032-12-31
+        clause: "ECDSA, ECDH and ECMQV on P-384 and P-521: deprecated after 2028, disallowed after 2032 for new signatures and key establishment"
+      - families: [ECDSA, EC, ECDH, MQV]
+        curves: [nist/K-409, nist/K-571, nist/B-409, nist/B-571]
+        outcome: deprecated
+        disallowed_after: 2032-12-31
+        clause: "ECDSA, ECDH and ECMQV on K-409, K-571, B-409 and B-571: deprecated now, disallowed after 2032 for new signatures and key establishment"
+      - families: [ECDSA, EC, ECDH, MQV]
+        curves: [nist/P-192, nist/K-163, nist/B-163]
+        outcome: disallowed
+        clause: "ECDSA, ECDH and ECMQV on P-192, K-163 and B-163: disallowed for new signatures and key establishment"
+      - families: [EdDSA, EC]
+        curves: [other/Ed25519]
+        outcome: deprecated
+        disallowed_after: 2027-12-31
+        clause: "EdDSA on edwards25519 (Ed25519): deprecated now, disallowed after 2027 for new signatures"
+      - families: [EdDSA, EC]
+        curves: [other/Ed448]
+        outcome: deprecated
+        deprecated_after: 2028-12-31
+        disallowed_after: 2032-12-31
+        clause: "EdDSA on edwards448 (Ed448): deprecated after 2028, disallowed after 2032 for new signatures"
+      - families: [RSA]
+        min_key_bits: 2048
+        outcome: deprecated
+        deprecated_after: 2028-12-31
+        disallowed_after: 2032-12-31
+        clause: "RSA with a modulus of 2048 bits or more: deprecated after 2028, disallowed after 2032 for new signatures and key establishment"
+      - families: [RSA]
+        outcome: disallowed
+        clause: "RSA with a modulus under 2048 bits: disallowed for new signatures and key establishment"
+      - families: [DH]
+        dh_groups: [modp2048, modp3072, modp4096, modp6144, modp8192, ffdhe2048, ffdhe3072, ffdhe4096, ffdhe6144, ffdhe8192]
+        min_key_bits: 2048
+        outcome: deprecated
+        deprecated_after: 2028-12-31
+        disallowed_after: 2032-12-31
+        clause: "Finite-field DH on a safe-prime group of 2048 bits or more: deprecated after 2028, disallowed after 2032 for new key establishment"
+      - families: [DH]
+        outcome: disallowed
+        clause: "Finite-field DH under 2048 bits, or with FIPS 186-type parameters: disallowed for new key establishment"
+      - families: [DSA]
+        outcome: disallowed
+        clause: "DSA: disallowed for new signatures"
+      - families: [ML-KEM]
+        outcome: approved
+        clause: "ML-KEM: acceptable"
+      - families: [ML-DSA, SLH-DSA, LMS, XMSS]
+        outcome: approved
+        clause: "ML-DSA, SLH-DSA, LMS, HSS, XMSS and XMSS^MT: acceptable"
+      - families: [SecP256r1MLKEM768]
+        curves: [nist/P-256]
+        outcome: approved
+        clause: "ECDH can still be one input to an approved hybrid with ML-KEM after it is disallowed on its own (here on P-256)"
+      - families: [SecP384r1MLKEM1024]
+        curves: [nist/P-384]
+        outcome: approved
+        clause: "ECDH can still be one input to an approved hybrid with ML-KEM after it is disallowed on its own (here on P-384)"

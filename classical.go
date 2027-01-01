@@ -192,7 +192,7 @@ func algorithmParts(metadata map[string]string, cl *classicalData) []classicalPa
 	if slices.ContainsFunc(parts, func(p classicalPart) bool { return p.family.Name != "" }) {
 		return parts
 	}
-	return read([]string{"certificateAlgorithm", "signatureAlgorithm"})
+	return read(certificateNames)
 }
 
 // partsOfName reads one name as classifyCompound does, longest run of words

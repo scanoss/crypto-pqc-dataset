@@ -98,6 +98,7 @@ func ExampleAssess() {
 	// cnsa-1.0 disallowed
 	// nist-ir-8547 deprecated
 	// nist-sp800-131a-r3 approved
+	// nist-transitions deprecated
 	// nsa-pp-26-4956 unverified [curve]
 }
 
@@ -121,4 +122,46 @@ func ExampleClassifyClassical() {
 	// unassessed RSA [key_bits] false
 	// acceptable AES [] false
 	// RFC 6151, Updated Security Considerations for the MD5 Message-Digest and the HMAC-MD5 Algorithms Sec. 2 and Sec. 2.1
+}
+
+func ExampleNISTDeadline() {
+	for _, metadata := range []map[string]string{
+		{"algorithmFamily": "ECDSA", "ellipticCurve": "P-256"},
+		{"algorithmFamily": "ECDSA", "ellipticCurve": "P-384"},
+		{"algorithmFamily": "ECDSA"}, // curve unknown
+		{"algorithmFamily": "ECDH", "algorithmName": "X25519"},
+		{"algorithmFamily": "RSASSA-PSS", "keyLength": "2048"},
+		{"algorithmFamily": "RSASSA-PSS"}, // size unknown
+		{"algorithmFamily": "ECDSA", "ellipticCurve": "P-192"},
+	} {
+		asset, ok := pqcdataset.AssetFromMetadata(metadata)
+		if !ok {
+			continue // no known algorithm
+		}
+		d, dated := pqcdataset.NISTDeadline(asset)
+		if !dated {
+			fmt.Println(asset.Family.Name, asset.Curve.Name, "has no NIST date")
+			continue
+		}
+		fmt.Println(asset.Family.Name, d.Status, d.DeprecatedAfter, d.DisallowedAfter, d.Inferred, d.Missing)
+	}
+	// Output:
+	// ECDSA deprecated 0 2027 false []
+	// ECDSA approved 2028 2032 false []
+	// ECDSA deprecated 0 2027 true [curve]
+	// ECDH other/Curve25519 has no NIST date
+	// RSA approved 2028 2032 false []
+	// RSA approved 2028 2032 true [key_bits]
+	// ECDSA disallowed 0 0 false []
+}
+
+func ExampleDeadlinesOf() {
+	asset, _ := pqcdataset.AssetFromMetadata(map[string]string{"algorithmFamily": "ECDH", "ellipticCurve": "P-256"})
+	for _, d := range pqcdataset.DeadlinesOf(asset) {
+		year, _ := d.EarliestYear()
+		fmt.Println(d.Source, year, d.URL)
+	}
+	// Output:
+	// NIST Transition Timelines 2027 https://csrc.nist.gov/projects/crypto-transitions/timelines
+	// CNSA 2.0 2030
 }

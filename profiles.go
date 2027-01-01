@@ -77,6 +77,9 @@ type Profile struct {
 	Citation     string       `yaml:"citation"`
 	CitationKind CitationKind `yaml:"citation_kind"`
 	Effective    time.Time    `yaml:"effective"`
+	// SupersededBy is the ID of the profile whose dates and statuses replace
+	// this one's, by its issuer's own statement; empty on a current profile.
+	SupersededBy string `yaml:"superseded_by"`
 }
 
 // Verdict is one profile's judgment of one asset.
@@ -124,6 +127,9 @@ type Asset struct {
 	// consistent set of facts that are the asset's (see approvalDoubt); an
 	// asset with a doubt is never approved.
 	doubt string
+	// curves are all the curves the asset's fields state, also when they are
+	// several and Curve is unknown. Only NISTDeadline reads them.
+	curves []string
 }
 
 // modulusFamilies are the finite-field families, which name no curve.
@@ -214,8 +220,12 @@ func assetFor(metadata map[string]string, f Family) Asset {
 		own[key] = metadata[key]
 	}
 	if o, found := familyOf(own); !found || o.Name != f.Name {
-		return a // the family is another asset's, so no fact here is about it
+		// The family is another asset's, so no fact here is about it but the
+		// curve its own name spells.
+		a.curves = curvesSpelled(valuesOf(metadata, certificateNames)...)
+		return a
 	}
+	a.curves = curvesStated(metadata)
 	a.Curve = curveOf(metadata, f)
 	a.DHGroup, a.KeyBits = sizeOf(metadata, f)
 	a.Parameter = parameterOf(metadata, f)
@@ -587,6 +597,12 @@ func parseProfiles(b []byte, d *dataset) ([]profile, error) {
 		seen[p.ID] = true
 		if err := p.validate(d); err != nil {
 			return nil, fmt.Errorf("pqcdataset: profile %q: %w", p.ID, err)
+		}
+	}
+	for i := range file.Profiles {
+		p := &file.Profiles[i]
+		if p.SupersededBy != "" && (!seen[p.SupersededBy] || p.SupersededBy == p.ID) {
+			return nil, fmt.Errorf("pqcdataset: profile %q: superseded_by %q is no other profile", p.ID, p.SupersededBy)
 		}
 	}
 	return file.Profiles, nil

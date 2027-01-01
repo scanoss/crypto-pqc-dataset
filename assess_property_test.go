@@ -651,21 +651,22 @@ func TestRealNamesKeepApprovals(t *testing.T) {
 }
 
 // The algorithms an EC key may be named beside are the families profiles
-// judge by curve, so a new curve rule for another family is a deliberate
-// change to the gate.
-func TestECKeyAlgorithmsAreTheCurveJudgedFamilies(t *testing.T) {
+// approve by curve, so a new curve approval for another family is a deliberate
+// change to the gate. The gate only withholds approvals: a rule that never
+// approves, such as the Ed25519 dates, does not concern it.
+func TestECKeyAlgorithmsAreTheCurveApprovedFamilies(t *testing.T) {
 	judged := map[string]bool{}
 	for _, p := range mustProfiles() {
 		for _, r := range p.Rules {
 			for _, name := range r.Families {
-				if f, _, _ := Resolve(name); len(r.Curves) > 0 && name != "EC" && f.PQCStatus != Hybrid {
+				if f, _, _ := Resolve(name); r.Outcome == Approved && len(r.Curves) > 0 && name != "EC" && f.PQCStatus != Hybrid {
 					judged[name] = true
 				}
 			}
 		}
 	}
 	if !maps.Equal(judged, ecKeyAlgorithms) {
-		t.Errorf("families judged by curve %v, ecKeyAlgorithms %v", judged, ecKeyAlgorithms)
+		t.Errorf("families approved by curve %v, ecKeyAlgorithms %v", judged, ecKeyAlgorithms)
 	}
 }
 

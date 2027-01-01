@@ -243,7 +243,7 @@ func TestProfilesAreCited(t *testing.T) {
 			t.Errorf("profile %+v is incomplete", p)
 		}
 	}
-	want := []string{"nsa-pp-26-4956", "cnsa-2.0", "cnsa-1.0", "nist-ir-8547", "nist-sp800-131a-r3"}
+	want := []string{"nsa-pp-26-4956", "cnsa-2.0", "cnsa-1.0", "nist-ir-8547", "nist-sp800-131a-r3", "nist-transitions"}
 	if !slices.Equal(ids, want) {
 		t.Errorf("profiles %v, want %v", ids, want)
 	}
@@ -330,11 +330,12 @@ func TestProfilesRejectBadYAML(t *testing.T) {
 		}
 	}
 	for name, doc := range map[string]string{
-		"duplicate id":  head + "      - {families: [RSA], outcome: approved, clause: c}\n" + strings.Replace(head, "profiles:\n", "", 1) + "      - {families: [RSA], outcome: approved, clause: c}\n",
-		"http citation": strings.Replace(head, "https://", "http://", 1) + "      - {families: [RSA], outcome: approved, clause: c}\n",
-		"bad kind":      strings.Replace(head, "primary", "tertiary", 1) + "      - {families: [RSA], outcome: approved, clause: c}\n",
-		"no effective":  strings.Replace(head, "    effective: 2026-01-01\n", "", 1) + "      - {families: [RSA], outcome: approved, clause: c}\n",
-		"no rules":      head,
+		"duplicate id":             head + "      - {families: [RSA], outcome: approved, clause: c}\n" + strings.Replace(head, "profiles:\n", "", 1) + "      - {families: [RSA], outcome: approved, clause: c}\n",
+		"http citation":            strings.Replace(head, "https://", "http://", 1) + "      - {families: [RSA], outcome: approved, clause: c}\n",
+		"bad kind":                 strings.Replace(head, "primary", "tertiary", 1) + "      - {families: [RSA], outcome: approved, clause: c}\n",
+		"no effective":             strings.Replace(head, "    effective: 2026-01-01\n", "", 1) + "      - {families: [RSA], outcome: approved, clause: c}\n",
+		"no rules":                 head,
+		"superseded by no profile": strings.Replace(head, "    effective:", "    superseded_by: nowhere\n    effective:", 1) + "      - {families: [RSA], outcome: approved, clause: c}\n",
 	} {
 		if _, err := parseProfiles([]byte(doc), mustLoad()); err == nil {
 			t.Errorf("%s: accepted", name)

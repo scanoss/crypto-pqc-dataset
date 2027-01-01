@@ -31,6 +31,10 @@ type Finding struct {
 	// HybridOffered is metadata hybridOffered: a classical group listed
 	// beside a hybrid one, used only with peers that lack the hybrid.
 	HybridOffered bool
+	// Asset is what AssetFromMetadata gives for the finding. With it
+	// MigrationPriority dates the finding by its own curve or key size; nil
+	// leaves the family's dates, which NIST has superseded.
+	Asset *Asset
 }
 
 // Migration is the migration path of one vulnerable finding.

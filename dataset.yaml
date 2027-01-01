@@ -10,6 +10,10 @@ deadlines:
     source: "CNSA 2.0"
     migrate_by: 2030
     citation: "CNSA 2.0 — CNSA 1.0 asymmetric algorithms are deprecated for new National Security Systems equipment by 2030"
+  # NIST IR 8547 dates by family. NIST superseded them on December 30, 2026
+  # with dates by curve and key size, which a family row cannot carry (X25519
+  # and P-256 are both ECDH); those are in the nist-transitions profile of
+  # profiles.yaml and nowhere else.
   nist-ir8547-signature:
     source: "NIST IR 8547"
     deprecated_after: 2030

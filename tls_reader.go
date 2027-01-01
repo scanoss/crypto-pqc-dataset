@@ -481,7 +481,7 @@ func tlsAsset(metadata map[string]string, parts []tlsPart) (Asset, bool) {
 		for _, g := range familiesOf(parts[i].reading) {
 			if g.Name != f.Name && g.PQCStatus != NotApplicable &&
 				!slices.ContainsFunc(a.Parts, func(p Asset) bool { return p.Family.Name == g.Name }) {
-				a.Parts = append(a.Parts, Asset{Family: g, Name: parts[i].spelling})
+				a.Parts = append(a.Parts, Asset{Family: g, Name: parts[i].spelling, curves: curvesSpelled(parts[i].spelling)})
 			}
 		}
 	}

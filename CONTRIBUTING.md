@@ -39,6 +39,9 @@ The data lives in [`dataset.yaml`](dataset.yaml); the README describes every key
 - **A status or a deadline.** Every one must rest on a public document. Put the citation in
   `deadlines`, and give a family only the schedules its source states for it.
 
+- **A NIST transition date.** Edit the `nist-transitions` profile in [`profiles.yaml`](profiles.yaml)
+  and the recorded catalog rows in `testdata/nist-crypto-status.json` together; a test compares them.
+
 - **A classical status.** Edit [`classical.yaml`](classical.yaml); every broken or deprecated rule
   cites its source in `citations`. A new family needs a classical rule or a line in
   `classicalUnreviewed` in `classical_test.go`.

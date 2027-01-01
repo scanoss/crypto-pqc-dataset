@@ -10,9 +10,10 @@ For each algorithm family it records:
 - **PQC status:** one of the values below.
 - **Aliases:** every CycloneDX 1.7 `algorithmFamily` value except HPKE, plus common algorithm names
   that have no CycloneDX family of their own (`RSA`, `EC`, `X25519`, ...).
-- **Deadlines:** NIST IR 8547's deprecation and disallowance years for the families it lists, and a
-  CNSA 2.0 year for the classical signature and key-exchange families, each with its citation. A
-  vulnerable family no source dates has no deadline.
+- **Deadlines:** a CNSA 2.0 year for the classical signature and key-exchange families, and NIST IR
+  8547's deprecation and disallowance years for the families it lists, each with its citation. A
+  vulnerable family no source dates has no deadline. NIST superseded the IR 8547 years in December
+  2026 with dates by curve and key size: see [The deadline of one finding](#the-deadline-of-one-finding).
 
 | Status | Meaning | Examples |
 |---|---|---|
@@ -49,13 +50,6 @@ import pqcdataset "github.com/scanoss/crypto-pqc-dataset"
 family, ok := pqcdataset.Classify(map[string]string{"algorithmFamily": "RSAES-OAEP"})
 if ok {
 	fmt.Println(family.Name, family.PQCStatus) // RSA vulnerable
-	for _, d := range family.Deadlines {
-		fmt.Println(d.Source, d.DeprecatedAfter, d.DisallowedAfter, d.MigrateBy)
-		// CNSA 2.0 0 0 2030
-		// NIST IR 8547 2030 2035 0
-	}
-	year, _ := family.EarliestDeadline() // 2030, the worst case
-	fmt.Println(year)
 }
 
 // Classify a single spelling.
@@ -73,8 +67,10 @@ fmt.Println(pqcdataset.Version())
 | `NamesAlgorithm(metadata)` | Reports whether the metadata carries any algorithm identity. |
 | `Families()` | Every curated family, sorted by name. |
 | `Version()` | The dataset version, to store next to each verdict. |
-| `Family.Deadline(source)` | The family's deadline from one source (`SourceNISTIR8547`, `SourceCNSA2`). |
-| `Family.EarliestDeadline()` | The earliest year any source sets for the family: the worst case. |
+| `NISTDeadline(asset)` | NIST's current dates for one finding, by its own curve or key size. |
+| `DeadlinesOf(asset)` | Every source's current dates for one finding, the soonest first. |
+| `Family.Deadline(source)` | The family's deadline from one source (`SourceNISTIR8547`, superseded, or `SourceCNSA2`). |
+| `Family.EarliestDeadline()` | The earliest year in the family's deadlines. It does not know NIST's current dates: use `DeadlinesOf` for a finding. |
 | `ResolveCurve(spelling)` | Maps a curve spelling, alone or inside a compound name, to its registry row. |
 | `ResolveDHGroup(spelling)` | Maps a finite-field group spelling to its registry row and modulus size. |
 | `Curves()`, `DHGroups()` | Every named curve and group. |
@@ -84,6 +80,58 @@ fmt.Println(pqcdataset.Version())
 | `ClassifyClassical(metadata)` | The finding's classical security: status, deciding family, reason, citations, missing facts and dataset version. |
 
 The package reference is on [pkg.go.dev](https://pkg.go.dev/github.com/scanoss/crypto-pqc-dataset).
+
+## The deadline of one finding
+
+NIST's [transition timelines](https://csrc.nist.gov/projects/crypto-transitions/timelines) date an
+algorithm by its curve or key size, so a family has no single date: P-256 and P-384 are both ECDSA.
+Build the asset from the finding's metadata and ask for its own date:
+
+```go
+asset, ok := pqcdataset.AssetFromMetadata(map[string]string{
+	"algorithmFamily": "ECDSA", "ellipticCurve": "P-256",
+})
+if ok {
+	if d, dated := pqcdataset.NISTDeadline(asset); dated {
+		fmt.Println(d.Status, d.DeprecatedAfter, d.DisallowedAfter, d.Inferred) // deprecated 0 2027 false
+		fmt.Println(d.Citation, d.URL)
+	}
+}
+```
+
+| Finding | `Status` | `DeprecatedAfter` | `DisallowedAfter` | `Inferred` |
+|---|---|---|---|---|
+| ECDSA, ECDH, ECMQV or EC on P-224, P-256, K-233, K-283, B-233, B-283; Ed25519 | `deprecated` | 0 | 2027 | |
+| The same on K-409, K-571, B-409, B-571 | `deprecated` | 0 | 2032 | |
+| The same on P-384, P-521; Ed448; RSA of 2048 bits or more; DH on a safe-prime group of 2048 bits or more | `approved` | 2028 | 2032 | |
+| The same on P-192, K-163, B-163; RSA and DH under 2048 bits; DH with FIPS 186-type parameters (IKE groups 22 to 24); DSA | `disallowed` | 0 | 0 | |
+| ECDSA, ECDH, ECMQV, EC or EdDSA, curve unknown | `deprecated` | 0 | 2027 | yes |
+| RSA or DH, size unknown; DH of 2048 bits or more on an unknown group | `approved` | 2028 | 2032 | yes |
+| X25519, X448, secp256k1, Brainpool, any other algorithm or curve NIST's page does not name | no NIST date | | | |
+
+- **Years** mean what they mean in `Family.Deadlines`: the last year before the change. 2027 is
+  allowed through December 31, 2027.
+- **Status** is what NIST says until the first of those years passes. `deprecated` with no
+  `DeprecatedAfter`, and `disallowed` with no year, are in force already: NIST does not say since when.
+- **Inferred** is set when the finding does not state the fact that decides, listed in `Missing`. The
+  dates are then the earliest that could apply, and never "already disallowed" only because the key
+  could be a weak one. The size of an EC key narrows its unknown curve: one of 384 bits is not on
+  P-256. Say that the date is inferred wherever it is shown.
+- **No date** (`false`) is a known answer: NIST's page does not name the algorithm or the curve. An
+  unknown curve or size gives an inferred date instead. CNSA 2.0 still dates X25519 and X448.
+- **New use only.** The dates are for signing and for starting a key establishment. Verifying
+  signatures and recomputing keys for data already protected stay allowed as legacy use.
+- **Hybrids** have no date: NIST allows these algorithms as one half of an approved hybrid, also
+  after they are disallowed on their own.
+- **Several algorithms** in one finding, such as an SSH list or a TLS suite, give the soonest date
+  among them.
+
+`DeadlinesOf(asset)` adds the other sources' dates (CNSA 2.0) and leaves out the superseded IR 8547
+ones; its first entry's `EarliestYear()` is the finding's next date.
+
+NIST also disallows some schemes this API cannot tell from a family, a curve or a size: RSA PKCS #1
+v1.5 encryption and ANS X9.31 signatures (read as RSA), and key agreement that does not conform to
+SP 800-56A.
 
 ## How classification works
 
@@ -219,6 +267,7 @@ for _, v := range pqcdataset.Assess(asset) {
 	// cnsa-1.0 disallowed ...
 	// nist-ir-8547 deprecated Table 2: ECDSA, deprecated after 2030, disallowed after 2035
 	// nist-sp800-131a-r3 approved Table 3: ECDSA generation at 128 bits or more ...
+	// nist-transitions deprecated ECDSA, ECDH and ECMQV on P-224, P-256, ...
 }
 ```
 
@@ -242,6 +291,12 @@ symmetric key sizes and hash sizes are not judged yet.
 | `cnsa-1.0` | CNSS Policy 15 (October 2016), as reproduced in PP-26-4956 Appendix Table II. Secondary citation, as for `cnsa-2.0`. |
 | `nist-ir-8547` | NIST IR 8547 (October 2026), Tables 2 to 5: for keys of 112 bits or more, the same quantum schedule `pqc_status` deadlines carry. Hybrids are approved only where Sec. 3.2.1 allows them today (an SP 800-56A ECDH half). |
 | `nist-sp800-131a-r3` | NIST SP 800-131A Rev. 3 initial public draft (October 2024): the classical transitions. |
+| `nist-transitions` | NIST, [Transition Timelines](https://csrc.nist.gov/projects/crypto-transitions/timelines) (December 30, 2026): the current dates by curve and key size. Its public-key and hybrid rows only; TDEA and hashes are not encoded. |
+
+`nist-transitions` is where the dates of `NISTDeadline` live; no other file repeats them. NIST says
+its page supersedes IR 8547 and SP 800-131A, so those two profiles carry `SupersededBy:
+"nist-transitions"`. They still say what their documents say; where both judge a finding, the
+current one is the one to act on.
 
 ### Facts an asset carries
 
@@ -303,7 +358,7 @@ when:
 - the fields name two public-key algorithms (`ECDSA-P-384-RSA-1024`, `ML-DSA-87-SLH-DSA`,
   `ecdh-sha2-nistp256|ecdh-sha2-nistp384` with its two curves, `ECDH-P-384` beside
   `materialAlgorithm: ffdhe2048`, the dataset's own `RSA/ECDSA` alias, or a TLS suite with RSA
-  authentication). A bare curve or EC key beside ECDSA, ECDH or MQV (the families the profiles judge
+  authentication). A bare curve or EC key beside ECDSA, ECDH or MQV (the families the profiles approve
   by curve) or beside a hybrid with one curve, a hybrid's own halves beside it, and hashes and
   ciphers are no second algorithm. Beside anything else, such as EdDSA, ECIES or Paillier, EC is a
   second algorithm;
@@ -325,7 +380,8 @@ rules above.
 Edit [`profiles.yaml`](profiles.yaml) and add rows to that profile's table in `profiles_test.go`;
 no Go code changes. Each profile has an `id`, `issuer`, `title`, an https `citation`, a
 `citation_kind` (`primary` when it cites the issuing document, `secondary` otherwise), an
-`effective` date and ordered `rules`. A rule names `families` (family names, not aliases) or
+`effective` date, `superseded_by` when another profile replaces it, and ordered `rules`. A rule
+names `families` (family names, not aliases) or
 `statuses` (`vulnerable`, `safe`, ...), may add conditions on `curves`, `dh_groups`, `parameters`
 and `min_key_bits`, and gives an `outcome` (`approved`, `deprecated` with `deprecated_after` or
 `disallowed_after`, `disallowed`, or `unverified` with the `missing` facts the source decides by)
@@ -466,7 +522,7 @@ The data lives in [`dataset.yaml`](dataset.yaml) and is embedded at build time.
 | `families[].pqc_status` | `vulnerable`, `safe`, `hybrid` or `not_applicable`. |
 | `families[].aliases` | Other spellings of the family. |
 | `families[].takes_parameter` | Whether a trailing number is a parameter, such as a key size. |
-| `families[].deadlines` | Keys of `deadlines` entries, at most one per source; a family gets only the schedules its source states for it. |
+| `families[].deadlines` | Keys of `deadlines` entries, at most one per source; a family gets only the schedules its source states for it. NIST's current dates depend on the curve or key size and are in `profiles.yaml`. |
 | `families[].kind` | Vulnerable families only: `signature`, `key-agreement` or `dual`, what the family is used for. The migration path falls back to it when a finding does not say its operation. |
 | `families[].curve` | Hybrids only: the registry curve of the classical half, such as `nist/P-384` on `SecP384r1MLKEM1024`. A hybrid's spelling is never a curve alias. |
 | `curves[].name` | The CycloneDX 1.7 `ellipticCurve` spelling, such as `nist/P-256`. |
@@ -534,8 +590,12 @@ The use comes from the primitive (`signature`; `key-agree`, `kem`); for `pke` or
 primitive, from the operation (`sign`, `verify`; `encrypt`, `decrypt`, `encapsulate`,
 `decapsulate`); else from the family `kind`. A `dual` or unknown family with neither is an unknown
 use. `rule` is a stable code for consumers that translate the English `reason`. The priority also
-carries the family's earliest deadline year and the migration path. `Priority.Compare` orders a
-migration plan: level, then the closest deadline (none last), then the cheapest path.
+carries the earliest deadline year and the migration path. Set `Finding.Asset` to what
+`AssetFromMetadata` gives, and the year is the finding's own, from `DeadlinesOf`, with
+`deadline_inferred` when its curve or size is unknown and `already_disallowed` when NIST disallows it
+today; without it the year is the family's, which does not include NIST's current dates.
+`Priority.Compare` orders a migration plan: level, then the closest deadline (already disallowed
+first, none last), then the cheapest path.
 `Reachability.Valid` reports whether a value is `reachable`, `unreachable`, `unknown` or
 `configured`. Findings that are not `vulnerable` get no priority.
 
@@ -567,9 +627,15 @@ Tests keep it complete and current:
   key-exchange families. CNSA 2.0 applies to US National Security Systems and sets its dates by type of system
   (2030 for software and firmware signing and networking equipment, 2033 for most others, 2035 for
   the whole transition); a dataset that only sees the algorithm keeps the earliest.
+- [NIST Cryptographic Algorithm Transitions, Transition
+  Timelines](https://csrc.nist.gov/projects/crypto-transitions/timelines) (December 30, 2026): dates by
+  curve and key size. `testdata/nist-crypto-status.json` records the rows of its
+  [catalog](https://csrc.nist.gov/csrc/media/Projects/crypto-transitions/data/crypto-status.json)
+  (version 0.1.0) that the tests compare the shipped dates with. NIST updates the page; a new version
+  needs a new extract.
 - [NIST IR 8547](https://csrc.nist.gov/pubs/ir/8547/final), *Transition to Post-Quantum
   Cryptography Standards* (October 2026): Table 2 (digital signatures) and Table 4 (key
-  establishment), deprecated after 2030 and disallowed after 2035.
+  establishment), deprecated after 2030 and disallowed after 2035. Superseded by the page above.
 
 ## Contributing
 

@@ -96,8 +96,15 @@ type Priority struct {
 	Level  PriorityLevel `json:"level"`
 	Rule   PriorityRule  `json:"rule"`
 	Reason string        `json:"reason"`
-	// DeadlineYear is the earliest year a source sets for the finding's family, 0 when none does.
+	// DeadlineYear is the earliest year a source sets for the finding, 0 when
+	// none does: from DeadlinesOf with Finding.Asset, from its family without.
 	DeadlineYear int `json:"deadline_year,omitempty"`
+	// DeadlineInferred is set when the curve or key size that decides
+	// DeadlineYear or AlreadyDisallowed is unknown: it is the earliest that could apply.
+	DeadlineInferred bool `json:"deadline_inferred,omitempty"`
+	// AlreadyDisallowed is set when NIST disallows the finding's algorithm
+	// today, without giving a year. DeadlineYear is then another source's.
+	AlreadyDisallowed bool `json:"already_disallowed,omitempty"`
 	// Path is the finding's migration path, carried for Compare.
 	Path Path `json:"path"`
 }
@@ -112,13 +119,31 @@ func MigrationPriority(f Finding, m Migration, r Reachability) (Priority, bool) 
 	rule := priorityRuleOf(f, r)
 	p := Priority{Level: priorityRules[rule].level, Rule: rule, Reason: priorityRules[rule].reason, Path: m.Path}
 	family, _, ok := Resolve(f.Family)
-	if ok {
+	switch {
+	case f.Asset != nil && f.Asset.Family.Name != "":
+		p.setDeadline(DeadlinesOf(*f.Asset))
+	case ok:
 		p.DeadlineYear, _ = family.EarliestDeadline()
 	}
 	if rule == PriorityRuleConfiguredSignature && ok && family.Name == familyRSA {
 		p.Reason = rsaSignatureReason
 	}
 	return p, true
+}
+
+// setDeadline takes the soonest of an asset's deadlines, and the year of the
+// next one when the soonest is a disallowance already in force.
+func (p *Priority) setDeadline(deadlines []AssetDeadline) {
+	for i := range deadlines {
+		d := &deadlines[i]
+		if i == 0 {
+			p.DeadlineInferred, p.AlreadyDisallowed = d.Inferred, d.Status == Disallowed
+		}
+		if year, ok := d.EarliestYear(); ok {
+			p.DeadlineYear = year
+			return
+		}
+	}
 }
 
 func priorityRuleOf(f Finding, r Reachability) PriorityRule {
@@ -210,12 +235,12 @@ func useOf(f Finding) use {
 }
 
 // Compare orders two priorities for a migration plan: level first, then the
-// closest deadline (none last), then the cheapest path. Unknown values sort
+// closest deadline (already disallowed first, none last), then the cheapest path. Unknown values sort
 // last. It is an ordering for sorting, not equality: Rule and Reason are ignored.
 func (p Priority) Compare(q Priority) int {
 	return cmp.Or(
 		cmp.Compare(rank(levelRank, p.Level), rank(levelRank, q.Level)),
-		cmp.Compare(deadlineRank(p.DeadlineYear), deadlineRank(q.DeadlineYear)),
+		cmp.Compare(p.deadlineRank(), q.deadlineRank()),
 		cmp.Compare(rank(effort, p.Path), rank(effort, q.Path)),
 	)
 }
@@ -228,9 +253,12 @@ func rank[K comparable](ranks map[K]int, k K) int {
 	return len(ranks) + 1
 }
 
-func deadlineRank(year int) int {
-	if year == 0 {
+func (p Priority) deadlineRank() int {
+	switch {
+	case p.AlreadyDisallowed:
+		return 0
+	case p.DeadlineYear == 0:
 		return math.MaxInt
 	}
-	return year
+	return p.DeadlineYear
 }
