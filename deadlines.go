@@ -6,6 +6,7 @@ package pqcdataset
 import (
 	"cmp"
 	"slices"
+	"strings"
 	"time"
 )
 
@@ -50,10 +51,11 @@ const nistTransitionsID = "nist-transitions"
 // key size. Verifying and recomputing keys for data already protected stay
 // allowed as legacy use.
 //
-// An asset that does not state the fact that decides gets the earliest
-// schedule that could apply, with Inferred set; that is never "already
-// disallowed" only because the key could be a weak one. An asset that holds
-// several algorithms (see Asset.Parts) gets the soonest of theirs.
+// An asset that does not state the fact that decides, or whose metadata states
+// several that disagree, gets the earliest schedule it supports, with Inferred
+// set; that is never "already disallowed" only because the key could be a weak
+// one. An asset that holds several algorithms (see Asset.Parts) gets the
+// soonest of theirs.
 //
 // It is false when NIST's page gives the asset no date: an algorithm or a
 // known curve the page does not name, such as X25519 or secp256k1, or an
@@ -64,12 +66,7 @@ const nistTransitionsID = "nist-transitions"
 func NISTDeadline(asset Asset) (AssetDeadline, bool) {
 	ps := mustProfiles()
 	p := &ps[slices.IndexFunc(ps, func(p profile) bool { return p.ID == nistTransitionsID })]
-	best, found := p.soonestByCurve(&asset)
-	for i := range asset.Parts {
-		if s, ok := p.soonestByCurve(&asset.Parts[i]); ok && (!found || s.sooner(&best)) {
-			best, found = s, true
-		}
-	}
+	best, found := p.dateOf(&asset)
 	if !found {
 		return AssetDeadline{}, false
 	}
@@ -107,10 +104,14 @@ type schedule struct {
 	inferred bool
 }
 
-// sooner orders schedules, a stated one before the same one inferred.
+// sooner orders schedules, a stated one before the same one inferred. Of two
+// disallowed after the same day, one deprecated already comes first.
 func (s *schedule) sooner(t *schedule) bool {
-	if s.sameDates(t) {
+	switch {
+	case s.sameDates(t):
 		return t.inferred && !s.inferred
+	case s.Outcome == Deprecated && t.Outcome == Deprecated && s.DisallowedAfter.Equal(t.DisallowedAfter):
+		return s.DeprecatedAfter.IsZero() || (!t.DeprecatedAfter.IsZero() && s.DeprecatedAfter.Before(t.DeprecatedAfter))
 	}
 	return s.lessFavorable(&t.Verdict)
 }
@@ -145,29 +146,25 @@ func yearOf(t time.Time) int {
 	return t.Year()
 }
 
-// soonestByCurve dates an asset by each curve its fields state. Several that
-// do not share one schedule leave the asset's own curve unknown, but it is one
-// of them: the soonest is inferred from those alone.
-func (p *profile) soonestByCurve(a *Asset) (schedule, bool) {
-	if a.Family.PQCStatus != Vulnerable {
-		return schedule{}, false
-	}
-	if a.Curve.Name != "" || len(a.curves) == 0 {
-		return p.schedule(a)
-	}
-	var best schedule
-	found, differ := false, false
-	for i, name := range a.curves {
-		one := *a
-		one.Curve, _ = ResolveCurve(name)
-		s, ok := p.schedule(&one)
-		differ = differ || (i > 0 && (ok != found || (ok && !s.sameDates(&best))))
+// dateOf dates an asset and its parts: by what AssetFromMetadata read for the
+// whole asset or, on one a caller built or changed, by the public fields.
+func (p *profile) dateOf(a *Asset) (best schedule, found bool) {
+	add := func(s schedule, ok bool) {
 		if ok && (!found || s.sooner(&best)) {
 			best, found = s, true
 		}
 	}
-	if found && differ && !best.inferred {
-		best.inferred, best.Missing = true, []Fact{FactCurve}
+	if a.dates != nil && a.dates.facts == factsNow(a) {
+		for i := range a.dates.algorithms {
+			add(p.soonest(&a.dates.algorithms[i]))
+		}
+		return best, found
+	}
+	if a.Family.PQCStatus == Vulnerable {
+		add(p.schedule(a))
+	}
+	for i := range a.Parts {
+		add(p.dateOf(&a.Parts[i]))
 	}
 	return best, found
 }
@@ -187,7 +184,7 @@ func (p *profile) schedule(a *Asset) (schedule, bool) {
 // one counts only when no dated one could apply.
 func (p *profile) earliest(a *Asset, bySize bool) (schedule, bool) {
 	var best schedule
-	found := false
+	found, useUnknown := false, false
 	for i := range p.Rules {
 		r := &p.Rules[i]
 		if !r.namesFamily(a.Family) || (bySize && !r.fitsSize(a)) {
@@ -198,30 +195,50 @@ func (p *profile) earliest(a *Asset, bySize bool) (schedule, bool) {
 			continue
 		}
 		decided := len(missing) == 0
-		s := schedule{
-			Verdict: Verdict{
-				Profile: p.ID, Outcome: r.Outcome, Clause: r.Clause, Missing: missing,
-				DeprecatedAfter: r.DeprecatedAfter, DisallowedAfter: r.DisallowedAfter,
-			},
-			inferred: !decided,
+		if r.Scheme != "" && !decided {
+			useUnknown = true // the key has its own dates, with the use missing
+			continue
 		}
-		switch {
-		case !found:
+		if s := p.scheduleOf(r, missing); !found || s.replaces(&best) {
 			best, found = s, true
-		case s.Outcome == Disallowed:
-		case best.Outcome == Disallowed || s.sooner(&best):
-			best = s
 		}
 		if decided {
 			break
 		}
 	}
+	if found && useUnknown && best.Outcome != Disallowed {
+		best.infer(FactOperation)
+	}
 	return best, found
 }
 
+// replaces reports whether a rule that could apply dates the asset instead of
+// an earlier one: the soonest does, and any dated one before a disallowed one.
+func (s *schedule) replaces(best *schedule) bool {
+	return s.Outcome != Disallowed && (best.Outcome == Disallowed || s.sooner(best))
+}
+
+func (p *profile) scheduleOf(r *rule, missing []Fact) schedule {
+	return schedule{
+		Verdict: Verdict{
+			Profile: p.ID, Outcome: r.Outcome, Clause: r.Clause, Missing: missing,
+			DeprecatedAfter: r.DeprecatedAfter, DisallowedAfter: r.DisallowedAfter,
+		},
+		inferred: len(missing) > 0,
+	}
+}
+
+// minGroupBits is the size of the smallest finite-field group; no curve has
+// one as large.
+const minGroupBits = 768
+
 // fitsSize reports whether a rule on curves names one of the asset's key
-// size; true when the size is unknown or the curve is known.
+// size, or a rule on groups can have one; true when the size is unknown or
+// the curve is known.
 func (r *rule) fitsSize(a *Asset) bool {
+	if len(r.DHGroups) > 0 && a.KeyBits > 0 {
+		return a.KeyBits >= minGroupBits
+	}
 	if len(r.Curves) == 0 || a.Curve.Name != "" || a.KeyBits == 0 {
 		return true
 	}
@@ -234,45 +251,30 @@ func (r *rule) fitsSize(a *Asset) bool {
 // certificateNames name the algorithm of a certificate's signature.
 var certificateNames = []string{"certificateAlgorithm", "signatureAlgorithm"}
 
-// curvesStated lists the curves the asset's own fields state, each once; none
-// when a curve field holds a spelling the registry does not know.
-func curvesStated(metadata map[string]string) []string {
-	d := mustLoad()
-	var out []string
-	for _, key := range curveFields {
-		if v := metadata[key]; v != "" {
-			i, ok := d.curves.index[normalize(v)]
-			if !ok {
-				return nil
-			}
-			out = append(out, d.curves.rows[i].Name)
-		}
-	}
-	return distinct(append(out, curvesSpelled(valuesOf(metadata, ownNames)...)...))
-}
-
-func valuesOf(metadata map[string]string, keys []string) []string {
-	out := make([]string, len(keys))
-	for i, key := range keys {
-		out[i] = metadata[key]
-	}
-	return out
-}
+// ecpGroups are the IKE group numbers of the other NIST curves (RFC 5114). They
+// are DH aliases to the rest of the package, so only the dates read them.
+var ecpGroups = map[string]string{"DH25": "nist/P-192", "DH26": "nist/P-224"}
 
 // curvesSpelled lists the curves names spell, whole, in a compound or a list,
-// or as an IKE group number ("DH31" is X25519). The curve
-// of a hybrid is left out: it is no fact about the classical algorithm beside it.
+// as an IKE group number ("DH31" is X25519) or as an object identifier. The
+// curve of a hybrid is left out: it is no fact about the classical algorithm
+// beside it.
 func curvesSpelled(names ...string) []string {
 	d := mustLoad()
 	var out []string
 	for _, name := range names {
 		for _, entry := range listSeparators.Split(name, -1) {
+			if curve := curveOIDs[strings.TrimSpace(entry)]; curve != "" {
+				out = append(out, curve)
+				continue
+			}
 			plain, _, rest := d.curveRuns(splitName(entry))
 			for _, c := range plain {
 				out = append(out, c.Name)
 			}
 			for _, part := range rest {
-				if curve := ikeCurves[normalize(part)]; curve != "" {
+				token := normalize(part)
+				if curve := cmp.Or(ikeCurves[token], ecpGroups[token]); curve != "" {
 					out = append(out, curve)
 				}
 			}

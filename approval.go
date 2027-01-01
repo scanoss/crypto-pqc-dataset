@@ -437,7 +437,7 @@ func ecKeyOf(f Family) bool {
 // post-quantum family its name spells, and ECDH when h names its curve.
 func dropHalves(names map[string]Family, h Family) {
 	for name, f := range names {
-		if (f.PQCStatus == Safe && strings.Contains(normalize(h.Name), normalize(f.Name))) || (name == "ECDH" && h.Curve != "") {
+		if (f.PQCStatus == Safe && strings.Contains(normalize(h.Name), normalize(f.Name))) || (name == familyECDH && h.Curve != "") {
 			delete(names, name)
 		}
 	}

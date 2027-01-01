@@ -103,8 +103,8 @@ if ok {
 |---|---|---|---|---|
 | ECDSA, ECDH, ECMQV or EC on P-224, P-256, K-233, K-283, B-233, B-283; Ed25519 | `deprecated` | 0 | 2027 | |
 | The same on K-409, K-571, B-409, B-571 | `deprecated` | 0 | 2032 | |
-| The same on P-384, P-521; Ed448; RSA of 2048 bits or more; DH on a safe-prime group of 2048 bits or more | `approved` | 2028 | 2032 | |
-| The same on P-192, K-163, B-163; RSA and DH under 2048 bits; DH with FIPS 186-type parameters (IKE groups 22 to 24); DSA | `disallowed` | 0 | 0 | |
+| The same on P-384, P-521; Ed448; RSA of 2048 bits or more; DH and MQV on a safe-prime group of 2048 bits or more | `approved` | 2028 | 2032 | |
+| The same on P-192, K-163, B-163; RSA and DH under 2048 bits; DH with FIPS 186-type parameters (IKE groups 22 to 24); DSA; RSA PKCS #1 v1.5 encryption | `disallowed` | 0 | 0 | |
 | ECDSA, ECDH, ECMQV, EC or EdDSA, curve unknown | `deprecated` | 0 | 2027 | yes |
 | RSA or DH, size unknown; DH of 2048 bits or more on an unknown group | `approved` | 2028 | 2032 | yes |
 | X25519, X448, secp256k1, Brainpool, any other algorithm or curve NIST's page does not name | no NIST date | | | |
@@ -117,21 +117,32 @@ if ok {
   dates are then the earliest that could apply, and never "already disallowed" only because the key
   could be a weak one. The size of an EC key narrows its unknown curve: one of 384 bits is not on
   P-256. Say that the date is inferred wherever it is shown.
+- **Fields that disagree** give the earliest date any of them supports, as inferred: IKE group 19 with
+  `ellipticCurve: P-384`, or a P-384 key of 256 bits, is dated as P-256. A size that only the name
+  gives is inferred too, so `RSA-1024` with no size field is `disallowed` and inferred; up to 512 the
+  number is a digest (`RSA-OAEP-256`) and no size.
+- **Curves** are also read from their object identifiers (`1.3.132.0.34`) and from the IKE group
+  numbers. A placeholder such as `unknown` in a curve field is no curve and hides none.
+- **PKCS #1 v1.5** is read from the algorithm name, `algorithmPadding` or `padding`, and its use from
+  the name (`RSAES`, `RSASSA`, a digest), `operation` or `algorithmPrimitive`. Encryption and key
+  transport are `disallowed` already and signatures have the RSA dates. When nothing states the use,
+  the RSA dates are inferred, with `operation` in `Missing`; the primitive `pke` does not state it.
 - **No date** (`false`) is a known answer: NIST's page does not name the algorithm or the curve. An
   unknown curve or size gives an inferred date instead. CNSA 2.0 still dates X25519 and X448.
 - **New use only.** The dates are for signing and for starting a key establishment. Verifying
   signatures and recomputing keys for data already protected stay allowed as legacy use.
 - **Hybrids** have no date: NIST allows these algorithms as one half of an approved hybrid, also
-  after they are disallowed on their own.
+  after they are disallowed on their own. `algorithmFamily: ECDH` beside the name of a key-exchange
+  hybrid is its half. A classical group listed beside the hybrid is a fallback and keeps its date.
 - **Several algorithms** in one finding, such as an SSH list or a TLS suite, give the soonest date
-  among them.
+  among them, each by its own curve. Entries a TLS list switches off (`!secp256r1`) do not count.
 
 `DeadlinesOf(asset)` adds the other sources' dates (CNSA 2.0) and leaves out the superseded IR 8547
 ones; its first entry's `EarliestYear()` is the finding's next date.
 
-NIST also disallows some schemes this API cannot tell from a family, a curve or a size: RSA PKCS #1
-v1.5 encryption and ANS X9.31 signatures (read as RSA), and key agreement that does not conform to
-SP 800-56A.
+NIST also disallows what this API does not tell apart: ANS X9.31 signatures (read as RSA), key
+agreement that does not conform to SP 800-56A, and the PKCS #1 v1.5 key transport of a static RSA TLS
+suite (`TLS_RSA_WITH_*`), which has the RSA dates because its name does not state the scheme.
 
 ## How classification works
 
@@ -298,6 +309,11 @@ its page supersedes IR 8547 and SP 800-131A, so those two profiles carry `Supers
 "nist-transitions"`. They still say what their documents say; where both judge a finding, the
 current one is the one to act on.
 
+The coverage is partial, so do not drop the superseded profiles. For each finding, use the
+`nist-transitions` verdict when `Assess` returns one; when it does not, keep the superseded profile's.
+SHA-1 and TDEA, for example, have a verdict from `nist-sp800-131a-r3` only. A hash or cipher with no
+verdict from any NIST profile is not judged, which is not an approval.
+
 ### Facts an asset carries
 
 `AssetFromMetadata` uses the family `Classify` gives. It reads facts only from the asset's own
@@ -382,8 +398,8 @@ no Go code changes. Each profile has an `id`, `issuer`, `title`, an https `citat
 `citation_kind` (`primary` when it cites the issuing document, `secondary` otherwise), an
 `effective` date, `superseded_by` when another profile replaces it, and ordered `rules`. A rule
 names `families` (family names, not aliases) or
-`statuses` (`vulnerable`, `safe`, ...), may add conditions on `curves`, `dh_groups`, `parameters`
-and `min_key_bits`, and gives an `outcome` (`approved`, `deprecated` with `deprecated_after` or
+`statuses` (`vulnerable`, `safe`, ...), may add conditions on `curves`, `dh_groups`, `parameters`,
+`min_key_bits` and `scheme` (`pkcs1-v1_5-encryption`), and gives an `outcome` (`approved`, `deprecated` with `deprecated_after` or
 `disallowed_after`, `disallowed`, or `unverified` with the `missing` facts the source decides by)
 and the `clause` of the source it encodes.
 

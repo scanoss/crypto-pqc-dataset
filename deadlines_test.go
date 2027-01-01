@@ -55,15 +55,15 @@ func readNISTCatalog(t *testing.T) nistCatalog {
 // nistFamilies are the families each catalog record dates.
 var nistFamilies = map[string][]string{
 	"ecdsa": {"ECDSA", "EC"}, "ecdh": {"ECDH", "EC"}, "ecmqv": {"MQV"}, "eddsa": {"EdDSA", "EC"},
-	"ffdh": {"DH"}, "dsa": {"DSA"},
+	"ffdh": {"DH"}, "ffmqv": {"MQV"}, "dsa": {"DSA"},
 	"rsa-kas": {"RSA"}, "rsa-oaep": {"RSA"}, "rsassa-pkcs1-v1_5": {"RSA"}, "rsassa-pss": {"RSA"},
+	"rsa-ke-nonconforming": {"RSA"}, // as PKCS #1 v1.5 encryption
 }
 
 // nistNotEncoded are the records no family can carry: they depend on the
 // scheme or on conformance to a standard, not on a curve or key size.
 var nistNotEncoded = map[string]bool{
-	"ffmqv": true, "rsa-x9-31": true,
-	"ffc-ka-nonconforming": true, "ecc-ka-nonconforming": true, "rsa-ke-nonconforming": true,
+	"rsa-x9-31": true, "ffc-ka-nonconforming": true, "ecc-ka-nonconforming": true,
 }
 
 // catalogCurve is the registry name of a catalog curve.
@@ -136,7 +136,37 @@ func (s *nistStatus) want(t *testing.T) AssetDeadline {
 	return d
 }
 
-// Every date the package gives for new use is the one in NIST's catalog.
+// wantVerdict is want as Assess gives it: the last day before each change.
+func (s *nistStatus) wantVerdict(t *testing.T) Verdict {
+	t.Helper()
+	v := Verdict{Outcome: Deprecated}
+	if len(s.Timeline) == 1 && s.Timeline[0].Status == "disallowed" {
+		v.Outcome = Disallowed
+	}
+	for _, step := range s.Timeline[1:] {
+		from, err := time.Parse(time.DateOnly, step.From)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if step.Status == "deprecated" {
+			v.DeprecatedAfter = from.AddDate(0, 0, -1)
+		} else {
+			v.DisallowedAfter = from.AddDate(0, 0, -1)
+		}
+	}
+	return v
+}
+
+func nistVerdict(a *Asset) Verdict {
+	for _, v := range Assess(*a) {
+		if v.Profile == nistTransitionsID {
+			return v
+		}
+	}
+	return Verdict{}
+}
+
+// Every date the package gives for new use is the one in NIST's catalog, to the day.
 func TestNISTDeadlinesMatchTheCatalog(t *testing.T) {
 	c := readNISTCatalog(t)
 	checked := map[string]int{}
@@ -152,10 +182,17 @@ func TestNISTDeadlinesMatchTheCatalog(t *testing.T) {
 			if !slices.Contains(s.Uses, "sign") && !slices.Contains(s.Uses, "ke-initiate") {
 				continue // legacy use
 			}
-			want := s.want(t)
+			want, verdict := s.want(t), s.wantVerdict(t)
 			for _, name := range nistFamilies[r.ID] {
 				f, _, _ := Resolve(name)
 				for _, a := range s.assets(t, f) {
+					if r.ID == "rsa-ke-nonconforming" {
+						a.scheme = schemePKCS1Encryption
+					}
+					if v := nistVerdict(&a); v.Outcome != verdict.Outcome || !v.DeprecatedAfter.Equal(verdict.DeprecatedAfter) ||
+						!v.DisallowedAfter.Equal(verdict.DisallowedAfter) {
+						t.Errorf("%s %s%s %d: Assess gives %+v, want %+v", name, a.Curve.Name, a.DHGroup.Name, a.KeyBits, v, verdict)
+					}
 					got, ok := NISTDeadline(a)
 					if !ok || got.Inferred || got.Status != want.Status ||
 						got.DeprecatedAfter != want.DeprecatedAfter || got.DisallowedAfter != want.DisallowedAfter {
@@ -170,8 +207,9 @@ func TestNISTDeadlinesMatchTheCatalog(t *testing.T) {
 		}
 	}
 	if want := map[string]int{
-		"ecdsa": 30, "ecdh": 30, "ecmqv": 15, "eddsa": 4, "ffdh": 16, "dsa": 1,
+		"ecdsa": 30, "ecdh": 30, "ecmqv": 15, "eddsa": 4, "ffdh": 16, "ffmqv": 16, "dsa": 1,
 		"rsa-kas": 5, "rsa-oaep": 5, "rsassa-pkcs1-v1_5": 5, "rsassa-pss": 5,
+		"rsa-ke-nonconforming": 1,
 	}; !maps.Equal(checked, want) {
 		t.Errorf("cases checked %v, want %v", checked, want)
 	}
@@ -197,21 +235,40 @@ func TestNISTDeadlineOnlyOnCatalogCurves(t *testing.T) {
 	}
 }
 
-func TestNISTDeadlineFromMetadata(t *testing.T) {
-	type want struct {
-		status                 Outcome
-		deprecated, disallowed int
-		missing                []Fact // set exactly when the date is inferred
+// dated is a deadline in a table; missing is set exactly when it is inferred.
+type dated struct {
+	status                 Outcome
+	deprecated, disallowed int
+	missing                []Fact
+}
+
+var (
+	none     = dated{}
+	now2027  = dated{Deprecated, 0, 2027, nil}
+	from2028 = dated{Approved, 2028, 2032, nil}
+	already  = dated{Disallowed, 0, 0, nil}
+)
+
+func inferred(d dated, missing ...Fact) dated { d.missing = missing; return d }
+
+func checkDated(t *testing.T, metadata map[string]string, want dated) {
+	t.Helper()
+	a, ok := AssetFromMetadata(metadata)
+	if !ok {
+		t.Fatalf("%v: no asset", metadata)
 	}
-	none := want{}
-	now2027 := want{Deprecated, 0, 2027, nil}
-	from2028 := want{Approved, 2028, 2032, nil}
-	already := want{Disallowed, 0, 0, nil}
-	inferred := func(w want, missing ...Fact) want { w.missing = missing; return w }
+	d, found := NISTDeadline(a)
+	if found != (want.status != "") || d.Status != want.status || d.DeprecatedAfter != want.deprecated ||
+		d.DisallowedAfter != want.disallowed || !slices.Equal(d.Missing, want.missing) || d.Inferred != (len(want.missing) > 0) {
+		t.Errorf("%v: got %+v, %v; want %+v", metadata, d, found, want)
+	}
+}
+
+func TestNISTDeadlineFromMetadata(t *testing.T) {
 	for _, tt := range []struct {
 		name     string
 		metadata map[string]string
-		want     want
+		want     dated
 	}{
 		{"P-256", md("algorithmFamily", "ECDSA", "ellipticCurve", "P-256"), now2027},
 		{"P-384 key", md("materialAlgorithm", "EC", "materialCurve", "secp384r1"), from2028},
@@ -267,18 +324,184 @@ func TestNISTDeadlineFromMetadata(t *testing.T) {
 		{"certificate signed with Ed448", md("certificateAlgorithm", "Ed448"), from2028},
 		{"certificate signed with ECDSA", md("signatureAlgorithm", "ecdsa-with-SHA384", "ellipticCurve", "P-384"), inferred(now2027, FactCurve)},
 	} {
-		t.Run(tt.name, func(t *testing.T) {
-			a, ok := AssetFromMetadata(tt.metadata)
-			if !ok {
-				t.Fatal("no asset")
+		t.Run(tt.name, func(t *testing.T) { checkDated(t, tt.metadata, tt.want) })
+	}
+}
+
+// Fields that support several dates give the earliest, inferred; a fact the
+// fields do state is never lost.
+func TestNISTDeadlineOfConflictsAndSchemes(t *testing.T) {
+	for _, tt := range []struct {
+		name     string
+		metadata map[string]string
+		want     dated
+	}{
+		// Curves.
+		{"IKE group 19 on P-384", md("algorithmFamily", "ECDH", "algorithmName", "DH19", "ellipticCurve", "P-384"), inferred(now2027, FactCurve)},
+		{"two curves in one name", md("algorithmName", "DH19-P384"), inferred(now2027, FactCurve)},
+		{"a P-384 key of 256 bits", md("algorithmFamily", "ECDSA", "ellipticCurve", "P-384", "keyLength", "256"), inferred(now2027, FactCurve)},
+		{"a P-384 key of 384 bits", md("algorithmFamily", "ECDSA", "ellipticCurve", "P-384", "keyLength", "384"), from2028},
+		{"a size no curve has", md("algorithmFamily", "ECDSA", "ellipticCurve", "P-384", "keyLength", "2048"), from2028},
+		{"X25519 of 256 bits", md("algorithmName", "X25519", "keyLength", "256"), none},
+		{"secp256k1 on P-256", md("algorithmName", "ES256K", "ellipticCurve", "P-256"), inferred(now2027, FactCurve)},
+		{"ECDSA beside X25519", md("algorithmFamily", "ECDSA", "algorithmName", "X25519"), inferred(now2027, FactCurve)},
+		{"X25519 and a placeholder", md("algorithmName", "X25519", "ellipticCurve", "unknown"), none},
+		{"Ed448 and N/A", md("algorithmName", "Ed448", "ellipticCurve", "N/A"), from2028},
+		{"Ed448 and an unknown curve", md("algorithmName", "Ed448", "ellipticCurve", "my-curve"), inferred(now2027, FactCurve)},
+
+		// Object identifiers.
+		{"OID of X25519", md("algorithmFamily", "ECDH", "ellipticCurve", "1.3.101.110"), none},
+		{"OID of X448", md("algorithmFamily", "ECDH", "ellipticCurve", "1.3.101.111"), none},
+		{"OID of secp256k1", md("algorithmFamily", "ECDSA", "ellipticCurve", "1.3.132.0.10"), none},
+		{"OID of P-384", md("algorithmFamily", "ECDSA", "ellipticCurve", "1.3.132.0.34"), from2028},
+		{"OID as a URN", md("algorithmFamily", "ECDSA", "ellipticCurve", "urn:oid:1.3.132.0.34"), from2028},
+		{"OID as a name", md("algorithmFamily", "ECDSA", "algorithmName", "1.2.840.10045.3.1.7"), now2027},
+		{"an unknown OID", md("algorithmFamily", "ECDSA", "ellipticCurve", "1.3.132.0.99"), inferred(now2027, FactCurve)},
+
+		// RSA and DH sizes.
+		{"OAEP with SHA-256 and a weak modulus", md("algorithmFamily", "RSA", "algorithmName", "RSA-OAEP-256", "keyLength", "1024"), already},
+		{"OAEP with SHA-256", md("algorithmName", "RSA-OAEP-256", "keyLength", "2048"), from2028},
+		{"OAEP with SHA-512", md("algorithmName", "RSA-OAEP-512", "keyLength", "2048"), from2028},
+		{"RSA sizes that disagree", md("algorithmName", "RSA-1024", "keyLength", "2048"), inferred(already, FactKeyBits)},
+		{"RSA sizes of one schedule", md("algorithmName", "RSA-4096", "keyLength", "2048"), from2028},
+		{"a size only the name gives", md("algorithmName", "RSA-1024"), inferred(already, FactKeyBits)},
+		{"group 14 of 1024 bits", md("algorithmName", "DH14", "keyLength", "1024"), inferred(already, FactDHGroup)},
+		{"DH over Curve25519", md("algorithmFamily", "DH", "algorithmName", "X25519"), none},
+		{"finite-field DH beside X25519", md("algorithmFamily", "FFDH", "algorithmName", "X25519"), inferred(from2028, FactDHGroup, FactKeyBits, FactCurve)},
+		{"finite-field DH beside P-256", md("algorithmFamily", "FFDH", "algorithmName", "DH19"), now2027},
+
+		// PKCS #1 v1.5: encryption is disallowed, signatures keep their dates.
+		{"PKCS #1 encryption", md("algorithmFamily", "RSA", "algorithmName", "RSA/ECB/PKCS1Padding", "operation", "encrypt", "keyLength", "2048"), already},
+		{"PKCS #1 key wrapping", md("algorithmFamily", "RSA", "algorithmPadding", "PKCS1v15", "operation", "wrapKey"), already},
+		{"RSAES-PKCS1-v1_5", md("algorithmName", "RSAES-PKCS1-v1_5", "keyLength", "4096"), already},
+		{"RSA1_5 is the JOSE encryption", md("algorithmName", "RSA1_5"), already},
+		{"PKCS #1 signature", md("algorithmFamily", "RSA", "algorithmPadding", "PKCS1v15", "operation", "sign", "keyLength", "2048"), from2028},
+		{"RSASSA-PKCS1-v1_5", md("algorithmName", "RSASSA-PKCS1-v1_5", "keyLength", "2048"), from2028},
+		{"PKCS #1 with a digest is a signature", md("algorithmName", "RSA-PKCS1-SHA256", "keyLength", "2048"), from2028},
+		{"PKCS #1 and a weak size in the name", md("algorithmName", "RSA-PKCS1-1024"), inferred(already, FactKeyBits)},
+		{"PKCS #1 of unknown use", md("algorithmFamily", "RSA", "algorithmName", "RSA/ECB/PKCS1Padding", "keyLength", "2048"), inferred(from2028, FactOperation)},
+		{"PKCS #1 as public-key encryption", md("algorithmName", "RSA/ECB/PKCS1Padding", "algorithmPrimitive", "pke", "keyLength", "2048"), inferred(from2028, FactOperation)},
+		{"PKCS #1 of unknown use and size", md("algorithmName", "RSA-PKCS1-v1.5"), inferred(from2028, FactKeyBits, FactOperation)},
+		{"PKCS #1 of unknown use, weak modulus", md("algorithmName", "RSA/ECB/PKCS1Padding", "keyLength", "1024"), already},
+		{"PKCS #1 of two uses", md("algorithmName", "RSA/ECB/PKCS1Padding", "operation", "encrypt", "algorithmPrimitive", "signature", "keyLength", "2048"), inferred(already, FactOperation)},
+		{"OAEP encryption", md("algorithmFamily", "RSA", "algorithmName", "PKCS1_OAEP", "operation", "encrypt", "keyLength", "2048"), from2028},
+		{"encryption of unknown scheme", md("algorithmFamily", "RSA", "operation", "encrypt", "keyLength", "2048"), from2028},
+
+		// MQV over a finite field is not ECMQV.
+		{"MQV on ffdhe3072", md("algorithmName", "MQV-ffdhe3072"), from2028},
+		{"MQV of 2048 bits", md("algorithmName", "MQV", "keyLength", "2048"), inferred(from2028, FactDHGroup)},
+		{"MQV of 1024 bits", md("algorithmName", "MQV", "keyLength", "1024"), inferred(already, FactDHGroup)},
+		{"MQV of 256 bits", md("algorithmName", "MQV", "keyLength", "256"), inferred(now2027, FactCurve)},
+		{"ECMQV of 2048 bits", md("algorithmName", "ECMQV", "keyLength", "2048"), inferred(now2027, FactCurve)},
+		{"MQV on Brainpool", md("algorithmName", "MQV", "ellipticCurve", "brainpoolP256r1"), none},
+
+		// A hybrid has no date, and neither has the label of its classical half.
+		{"ECDH label of X25519MLKEM768", md("algorithmFamily", "ECDH", "algorithmName", "X25519MLKEM768"), none},
+		{"ECDH label of SecP256r1MLKEM768", md("algorithmFamily", "ECDH", "algorithmName", "SecP256r1MLKEM768"), none},
+		{"the same with the hybrid's curve", md("algorithmFamily", "ECDH", "algorithmName", "SecP256r1MLKEM768", "ellipticCurve", "P-256"), none},
+		{"the same in TLS", md("protocolType", "tls", "algorithmFamily", "ECDH", "algorithmName", "X25519MLKEM768"), none},
+		{"ECDSA label of a signature hybrid", md("algorithmFamily", "ECDSA", "algorithmName", "MLDSA65-ECDSA-P256"), none},
+		{"a fallback group beside a hybrid", md("algorithmFamily", "ECDH", "algorithmName", "X25519MLKEM768,ecdh-sha2-nistp384"), from2028},
+		{"the same in a TLS list", md("protocolType", "tls", "algorithmFamily", "ECDH", "algorithmName", "X25519MLKEM768:secp384r1"), from2028},
+		{"a fallback of unknown curve", md("algorithmFamily", "ECDH", "algorithmName", "X25519MLKEM768,ECDH"), inferred(now2027, FactCurve)},
+		{"a signature beside a KEM hybrid", md("algorithmFamily", "ECDSA", "algorithmName", "X25519MLKEM768"), inferred(now2027, FactCurve)},
+	} {
+		t.Run(tt.name, func(t *testing.T) { checkDated(t, tt.metadata, tt.want) })
+	}
+}
+
+// Each IKE group number has the dates of its group, also under a DH label.
+func TestNISTDeadlineOfIKEGroups(t *testing.T) {
+	for name, want := range map[string]dated{
+		"DH1": already, "DH2": already, "DH5": already,
+		"DH14": from2028, "DH15": from2028, "DH16": from2028, "DH17": from2028, "DH18": from2028,
+		"DH19": now2027, "DH20": from2028, "DH21": from2028,
+		"DH22": already, "DH23": already, "DH24": already,
+		"DH25": already, "DH26": now2027, // P-192, P-224
+		"DH27": none, "DH28": none, "DH29": none, "DH30": none, // Brainpool
+		"DH31": none, "DH32": none, // Curve25519, Curve448
+	} {
+		checkDated(t, md("algorithmName", name), want)
+		checkDated(t, md("algorithmFamily", "DH", "algorithmName", name), want)
+	}
+}
+
+// A TLS finding has the soonest date of the entries in use, in any order and field.
+func TestNISTDeadlineOfTLSEntries(t *testing.T) {
+	for _, tt := range []struct {
+		entries []string
+		want    dated
+	}{
+		{[]string{"X25519"}, none},
+		{[]string{"secp384r1"}, from2028},
+		{[]string{"X25519", "Ed448", "Ed25519"}, now2027},
+		{[]string{"Ed448", "Ed25519"}, now2027},
+		{[]string{"X25519", "secp384r1", "secp256r1"}, now2027},
+		{[]string{"secp384r1", "sect409r1"}, dated{Deprecated, 0, 2032, nil}},
+		{[]string{"ffdhe2048", "X448", "X25519MLKEM768"}, from2028},
+		{[]string{"X25519", "!secp256r1"}, none},
+		{[]string{"X25519", "-secp256r1"}, none},
+		{[]string{"Ed448", "!Ed25519"}, from2028},
+		{[]string{"X25519", "Ed448", "!secp256r1", "-Ed25519"}, from2028},
+	} {
+		permute(tt.entries, func(order []string) {
+			for _, field := range []string{"algorithmName", "protocolCipherSuites"} {
+				checkDated(t, md("protocolType", "tls", field, strings.Join(order, ":")), tt.want)
 			}
-			d, dated := NISTDeadline(a)
-			got := want{d.Status, d.DeprecatedAfter, d.DisallowedAfter, d.Missing}
-			if dated != (tt.want.status != "") || got.status != tt.want.status || got.deprecated != tt.want.deprecated ||
-				got.disallowed != tt.want.disallowed || !slices.Equal(got.missing, tt.want.missing) || d.Inferred != (len(tt.want.missing) > 0) {
-				t.Errorf("got %+v, %v; want %+v", d, dated, tt.want)
+			for i := 1; i < len(order); i++ {
+				checkDated(t, md("protocolType", "tls", "algorithmName", strings.Join(order[:i], ":"),
+					"protocolCipherSuites", strings.Join(order[i:], ":")), tt.want)
 			}
 		})
+	}
+	// The finding's curve is its key exchange's; a small size is its cipher's.
+	suite := "TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384"
+	checkDated(t, md("protocolType", "tls", "protocolCipherSuites", suite, "ellipticCurve", "P-384", "keyLength", "256"), from2028)
+	checkDated(t, md("protocolType", "tls", "protocolCipherSuites", "TLS_ECDHE_ECDSA_WITH_AES_256_GCM_SHA384", "ellipticCurve", "P-384"), inferred(now2027, FactCurve))
+}
+
+func permute(s []string, do func([]string)) {
+	var walk func(int)
+	walk = func(i int) {
+		if i == len(s) {
+			do(s)
+			return
+		}
+		for j := i; j < len(s); j++ {
+			s[i], s[j] = s[j], s[i]
+			walk(i + 1)
+			s[i], s[j] = s[j], s[i]
+		}
+	}
+	walk(0)
+}
+
+// Every curve identifier names a registry curve, once.
+func TestCurveOIDs(t *testing.T) {
+	seen := map[string]string{}
+	for oid, name := range curveOIDs {
+		if c, ok := ResolveCurve(name); !ok || c.Name != name || seen[name] != "" {
+			t.Errorf("%s: %s is no registry name or is also %s", oid, name, seen[name])
+		}
+		seen[name] = oid
+	}
+	for _, name := range curveFamilies {
+		if c, ok := ResolveCurve(name); !ok || c.Name != name {
+			t.Errorf("%s is no registry name", name)
+		}
+	}
+}
+
+// An asset whose caller sets a fact is dated by that fact.
+func TestNISTDeadlineOfAChangedAsset(t *testing.T) {
+	a, _ := AssetFromMetadata(md("algorithmFamily", "ECDSA"))
+	a.Curve, _ = ResolveCurve("P-384")
+	if d, ok := NISTDeadline(a); !ok || d.Inferred || d.DisallowedAfter != 2032 {
+		t.Errorf("got %+v, %v", d, ok)
+	}
+	parts := Asset{Family: a.Family, Curve: a.Curve, Parts: []Asset{{Family: a.Family}}}
+	if d, _ := NISTDeadline(parts); !d.Inferred || d.DisallowedAfter != 2027 {
+		t.Errorf("parts: got %+v", d)
 	}
 }
 

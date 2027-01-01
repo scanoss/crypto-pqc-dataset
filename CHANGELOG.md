@@ -8,26 +8,6 @@ The dataset version is the module tag (`vX.Y.Z`) and is exposed by `Version()`.
 
 ## [Unreleased]
 
-### Added
-
-- NIST's December 2026 transition dates, by curve and key size
-  (<https://csrc.nist.gov/projects/crypto-transitions/timelines>). `NISTDeadline(asset)` gives the
-  dates of one finding: P-256 and Ed25519 are deprecated already and disallowed after 2027; P-384,
-  P-521, Ed448, RSA and safe-prime DH from 2048 bits are deprecated after 2028 and disallowed after
-  2032. With an unknown curve or size it gives the earliest dates that could apply, with `Inferred`
-  set. X25519, X448, secp256k1 and Brainpool get no NIST date, since the page does not name them.
-- `DeadlinesOf(asset)` lists every source's current dates for a finding, the soonest first, without the
-  superseded NIST IR 8547 ones, and `AssetDeadline.EarliestYear` gives an entry's first year.
-- The `nist-transitions` profile, which holds those dates. `Assess` returns one more verdict for the
-  public-key algorithms and hybrids it covers.
-- `Profile.SupersededBy`, set to `nist-transitions` on `nist-ir-8547` and `nist-sp800-131a-r3`.
-- `Finding.Asset`: with it `MigrationPriority` dates a finding by its own curve or key size, and sets
-  the new `deadline_inferred` and `already_disallowed`. `Priority.Compare` puts an already
-  disallowed algorithm before any deadline of the same level. Levels and rules do not change.
-
-`Family.Deadlines`, `Family.EarliestDeadline` and a `Finding` without `Asset` still give the NIST IR
-8547 dates, which NIST has superseded: a family cannot carry a date that depends on the curve.
-
 ## [1.8.0] - 2026-12-29
 
 ### Added
