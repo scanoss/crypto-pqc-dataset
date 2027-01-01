@@ -211,7 +211,7 @@ func (a *Asset) setDates(algorithms []datedAlgorithm) {
 	for i := range algorithms {
 		// Algorithms of one family that differ leave the use unknown.
 		switch s := algorithms[i].schemes; {
-		case a.Family.Name != "RSA" || algorithms[i].family != "RSA" || len(s) == 0:
+		case a.Family.Name != familyRSA || algorithms[i].family != familyRSA || len(s) == 0:
 		case len(s) > 1 || (a.scheme != "" && a.scheme != s[0]):
 			a.scheme = schemePKCS1
 		case s[0] != "":

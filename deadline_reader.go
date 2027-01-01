@@ -250,7 +250,7 @@ func (a *datedAlgorithm) readName(name string, curves []string) {
 		}
 		a.named = distinct(slices.DeleteFunc(numbers, func(n int) bool { return n <= namedModulus }))
 	}
-	if f.Name == "RSA" {
+	if f.Name == familyRSA {
 		a.schemes = schemesOf(name)
 	}
 }
@@ -306,7 +306,7 @@ func (h *namedHybrid) hasHalf(a *datedAlgorithm) bool {
 	}
 	// Only a composite can have an RSA half, and its name may not say so.
 	return slices.Contains(spelled, a.family) ||
-		(len(spelled) == 0 && h.family.Curve == "" && h.family.Name != "X-Wing" && a.family == "RSA")
+		(len(spelled) == 0 && h.family.Curve == "" && h.family.Name != "X-Wing" && a.family == familyRSA)
 }
 
 // oidPrefix is the URN or label before a dotted identifier.
@@ -463,7 +463,7 @@ func attachSchemes(algorithms []datedAlgorithm, metadata map[string]string) {
 	uses := pkcs1Uses(metadata)
 	for i := range algorithms {
 		a := &algorithms[i]
-		if a.family != "RSA" || a.certificate {
+		if a.family != familyRSA || a.certificate {
 			continue
 		}
 		if len(a.schemes) == 0 {
