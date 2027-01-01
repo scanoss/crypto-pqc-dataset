@@ -33,8 +33,13 @@ const (
 
 // Sources of the deadlines in this dataset.
 const (
+	// SourceNISTIR8547 dates whole families. NIST superseded those dates in
+	// December 2026; see SourceNISTTransitions.
 	SourceNISTIR8547 = "NIST IR 8547"
 	SourceCNSA2      = "CNSA 2.0"
+	// SourceNISTTransitions dates a finding by its curve or key size, so no
+	// Family carries it: NISTDeadline and DeadlinesOf give it.
+	SourceNISTTransitions = "NIST Transition Timelines"
 )
 
 // Deadline is one source's cited schedule for a family. A year is 0 when the
@@ -569,8 +574,10 @@ func (f Family) Deadline(source string) (Deadline, bool) {
 	return Deadline{}, false
 }
 
-// EarliestDeadline returns the earliest year any source sets for the family,
-// whatever the milestone: the worst case to plan a migration against.
+// EarliestDeadline returns the earliest year in the family's Deadlines,
+// whatever the milestone. Those include the superseded NIST IR 8547 dates and
+// not NIST's current ones, which depend on the curve or key size: use
+// DeadlinesOf for a finding.
 func (f Family) EarliestDeadline() (year int, ok bool) {
 	for _, d := range f.Deadlines {
 		for _, y := range []int{d.DeprecatedAfter, d.DisallowedAfter, d.MigrateBy} {

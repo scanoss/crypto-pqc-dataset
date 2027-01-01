@@ -77,6 +77,9 @@ type Profile struct {
 	Citation     string       `yaml:"citation"`
 	CitationKind CitationKind `yaml:"citation_kind"`
 	Effective    time.Time    `yaml:"effective"`
+	// SupersededBy is the ID of the profile whose dates and statuses replace
+	// this one's, by its issuer's own statement; empty on a current profile.
+	SupersededBy string `yaml:"superseded_by"`
 }
 
 // Verdict is one profile's judgment of one asset.
@@ -124,6 +127,11 @@ type Asset struct {
 	// consistent set of facts that are the asset's (see approvalDoubt); an
 	// asset with a doubt is never approved.
 	doubt string
+	// dates is what NISTDeadline reads instead of the public facts, which are
+	// unknown when the fields disagree; nil on an asset a caller builds.
+	dates *datesRead
+	// scheme is set on an RSA asset whose metadata states PKCS #1 v1.5 or X9.31.
+	scheme rsaScheme
 }
 
 // modulusFamilies are the finite-field families, which name no curve.
@@ -143,7 +151,7 @@ var (
 // known only when they all agree on it. A curve is never read from
 // algorithmParameterSetIdentifier, which is the hash size on "ECDSA-SHA384"
 // and 255 on X25519; that field gives the parameter of a post-quantum family
-// only.
+// only. NISTDeadline does read a curve or a group that is spelled there.
 func AssetFromMetadata(metadata map[string]string) (Asset, bool) {
 	if isTLSFinding(metadata) {
 		return tlsAsset(metadata, readTLS(metadata))
@@ -157,7 +165,9 @@ func fieldsAsset(metadata map[string]string) (Asset, bool) {
 	if !ok {
 		return Asset{}, false
 	}
-	a.Parts = partsOf(metadata, a.Family)
+	curves := fieldCurves(metadata)
+	a.Parts = partsOf(metadata, a.Family, curves)
+	a.setDates(readDates(metadata, a.Family, nil, curves))
 	a.doubt = approvalDoubt(metadata, a)
 	return a, true
 }
@@ -169,7 +179,7 @@ func fieldsAsset(metadata map[string]string) (Asset, bool) {
 // is the hybrid's half, and a bare curve or EC key ("secp384r1") beside an
 // elliptic-curve algorithm states its curve. Each part keeps the asset's
 // curve, size and parameter fields.
-func partsOf(metadata map[string]string, f Family) []Asset {
+func partsOf(metadata map[string]string, f Family, curves []string) []Asset {
 	shared := maps.Clone(metadata)
 	for _, key := range familySources {
 		delete(shared, key)
@@ -188,11 +198,32 @@ func partsOf(metadata map[string]string, f Family) []Asset {
 			m := maps.Clone(shared)
 			m[key] = algorithm
 			if part, ok := assetOf(m); ok {
+				part.setDates(readDates(m, part.Family, nil, curves))
 				parts = append(parts, part)
 			}
 		}
 	}
 	return parts
+}
+
+// setDates keeps what readDates read, with the public facts it was read
+// beside, and the RSA scheme when every RSA algorithm of it has that one.
+func (a *Asset) setDates(algorithms []statement) {
+	a.dates = &datesRead{algorithms: algorithms, facts: factsNow(a)}
+	if a.Family.Name != familyRSA {
+		return
+	}
+	var schemes []rsaScheme
+	for i := range algorithms {
+		if algorithms[i].family == familyRSA {
+			schemes = append(schemes, algorithms[i].rsa.schemes()...)
+		}
+	}
+	if schemes = distinct(schemes); len(schemes) == 1 {
+		a.scheme = schemes[0]
+	} else if len(schemes) > 1 {
+		a.scheme = schemePKCS1
+	}
 }
 
 func assetOf(metadata map[string]string) (Asset, bool) {
@@ -214,7 +245,9 @@ func assetFor(metadata map[string]string, f Family) Asset {
 		own[key] = metadata[key]
 	}
 	if o, found := familyOf(own); !found || o.Name != f.Name {
-		return a // the family is another asset's, so no fact here is about it
+		// The family is another asset's, so no fact here is about it but the
+		// curve its own name spells, which only the dates read.
+		return a
 	}
 	a.Curve = curveOf(metadata, f)
 	a.DHGroup, a.KeyBits = sizeOf(metadata, f)
@@ -491,6 +524,7 @@ type rule struct {
 	DHGroups        []string  `yaml:"dh_groups"`
 	Parameters      []int     `yaml:"parameters"`
 	MinKeyBits      int       `yaml:"min_key_bits"`
+	Scheme          rsaScheme `yaml:"scheme"`
 	Outcome         Outcome   `yaml:"outcome"`
 	DeprecatedAfter time.Time `yaml:"deprecated_after"`
 	DisallowedAfter time.Time `yaml:"disallowed_after"`
@@ -538,15 +572,18 @@ func (r *rule) conditions(a *Asset) (missing []Fact, holds bool) {
 		}
 		return ok
 	}
-	holds = check(len(r.Curves) > 0, FactCurve, a.Curve.Name != "", slices.Contains(r.Curves, a.Curve.Name)) &&
-		check(len(r.DHGroups) > 0, FactDHGroup, a.DHGroup.Name != "", slices.Contains(r.DHGroups, a.DHGroup.Name)) &&
+	// A family that can use a curve or a finite-field group uses one of them.
+	otherKind := a.Curve.Name != "" && !modulusFamilies[a.Family.Name]
+	holds = check(r.Scheme != "", FactOperation, a.scheme != schemePKCS1, a.scheme == r.Scheme) &&
+		check(len(r.Curves) > 0, FactCurve, a.Curve.Name != "", slices.Contains(r.Curves, a.Curve.Name)) &&
+		check(len(r.DHGroups) > 0, FactDHGroup, a.DHGroup.Name != "" || otherKind, slices.Contains(r.DHGroups, a.DHGroup.Name)) &&
 		check(len(r.Parameters) > 0, FactParameter, a.Parameter > 0, slices.Contains(r.Parameters, a.Parameter)) &&
 		check(r.MinKeyBits > 0, FactKeyBits, a.KeyBits > 0, a.KeyBits >= r.MinKeyBits)
 	return missing, holds
 }
 
 func (r *rule) unconditional() bool {
-	return len(r.Curves) == 0 && len(r.DHGroups) == 0 && len(r.Parameters) == 0 && r.MinKeyBits == 0
+	return len(r.Curves) == 0 && len(r.DHGroups) == 0 && len(r.Parameters) == 0 && r.MinKeyBits == 0 && r.Scheme == ""
 }
 
 //go:embed profiles.yaml
@@ -587,6 +624,12 @@ func parseProfiles(b []byte, d *dataset) ([]profile, error) {
 		seen[p.ID] = true
 		if err := p.validate(d); err != nil {
 			return nil, fmt.Errorf("pqcdataset: profile %q: %w", p.ID, err)
+		}
+	}
+	for i := range file.Profiles {
+		p := &file.Profiles[i]
+		if p.SupersededBy != "" && (!seen[p.SupersededBy] || p.SupersededBy == p.ID) {
+			return nil, fmt.Errorf("pqcdataset: profile %q: superseded_by %q is no other profile", p.ID, p.SupersededBy)
 		}
 	}
 	return file.Profiles, nil
@@ -667,6 +710,9 @@ func (r *rule) validateNames(d *dataset) error {
 }
 
 func (r *rule) validateConditions(d *dataset) error {
+	if r.Scheme != "" && r.Scheme != schemePKCS1Encryption && r.Scheme != schemeX931 {
+		return fmt.Errorf("unknown scheme %q", r.Scheme)
+	}
 	for _, name := range r.Curves {
 		if c, ok := d.curves.lookup(name); !ok || c.Name != name {
 			return fmt.Errorf("unknown curve %q (use the registry name)", name)

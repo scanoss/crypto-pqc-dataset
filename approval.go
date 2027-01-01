@@ -32,7 +32,7 @@ var (
 )
 
 // ikeCurves are the curves of the IKE group numbers that are ECDH aliases
-// (RFC 5903, RFC 8031). Only the gate reads them: "DH19-P384" names two
+// (RFC 5903, RFC 8031). Only the gate and NISTDeadline read them: "DH19-P384" names two
 // curves, but "DH19" alone gives the asset no curve it did not have before.
 var ikeCurves = map[string]string{
 	"DH19": "nist/P-256", "DH20": "nist/P-384", "DH21": "nist/P-521",
@@ -43,7 +43,7 @@ var ikeCurves = map[string]string{
 var gateWith = regexp.MustCompile(`(?i)with`)
 
 // ecKeyAlgorithms are the algorithms an EC key is the key of: the families
-// beside EC that profiles.yaml judges by curve. Beside any other family, such
+// beside EC that profiles.yaml approves by curve. Beside any other family, such
 // as EdDSA, ECIES or Paillier, EC is a second algorithm.
 var ecKeyAlgorithms = map[string]bool{"ECDSA": true, "ECDH": true, "MQV": true}
 
@@ -437,7 +437,7 @@ func ecKeyOf(f Family) bool {
 // post-quantum family its name spells, and ECDH when h names its curve.
 func dropHalves(names map[string]Family, h Family) {
 	for name, f := range names {
-		if (f.PQCStatus == Safe && strings.Contains(normalize(h.Name), normalize(f.Name))) || (name == "ECDH" && h.Curve != "") {
+		if (f.PQCStatus == Safe && strings.Contains(normalize(h.Name), normalize(f.Name))) || (name == familyECDH && h.Curve != "") {
 			delete(names, name)
 		}
 	}

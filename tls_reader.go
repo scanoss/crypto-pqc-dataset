@@ -481,10 +481,13 @@ func tlsAsset(metadata map[string]string, parts []tlsPart) (Asset, bool) {
 		for _, g := range familiesOf(parts[i].reading) {
 			if g.Name != f.Name && g.PQCStatus != NotApplicable &&
 				!slices.ContainsFunc(a.Parts, func(p Asset) bool { return p.Family.Name == g.Name }) {
-				a.Parts = append(a.Parts, Asset{Family: g, Name: parts[i].spelling})
+				part := Asset{Family: g, Name: parts[i].spelling}
+				part.setDates(readDates(nil, g, parts[i:i+1], nil))
+				a.Parts = append(a.Parts, part)
 			}
 		}
 	}
+	a.setDates(readDates(metadata, f, parts, fieldCurves(metadata)))
 	a.doubt = approvalDoubt(metadata, a)
 	if a.doubt == "" && !oneAlgorithm(parts) {
 		a.doubt = "a TLS finding that names a suite, a cipher selector, an unknown word or more than one algorithm"
