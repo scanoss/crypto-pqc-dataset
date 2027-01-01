@@ -429,6 +429,49 @@ func TestNISTDeadlineOfConflictsAndSchemes(t *testing.T) {
 	}
 }
 
+// keyLengthCapture holds the source text of the argument that sets a key's
+// size. It counts only when it is the size in bits of a key of the algorithm.
+func TestNISTDeadlineOfCapturedSizes(t *testing.T) {
+	captured := func(name, text string, more ...string) map[string]string {
+		return md(append([]string{"algorithmName", name, "keyLengthCapture", text}, more...)...)
+	}
+	unknown := inferred(from2028, FactKeyBits)
+	for _, tt := range []struct {
+		name     string
+		metadata map[string]string
+		want     dated
+	}{
+		{"1024", captured("RSA", "1024"), already},
+		{"2048", captured("RSA", "2048"), from2028},
+		{"3072", captured("RSA", "3072"), from2028},
+		{"DH 1024", captured("DH", "1024"), already},
+		{"ECDSA of 384 bits is not on P-256", captured("ECDSA", "384"), inferred(from2028, FactCurve)},
+
+		// Anything but a plain number of bits says nothing.
+		{"a variable", captured("RSA", "bits"), unknown},
+		{"a product", captured("RSA", "2 * 1024"), unknown},
+		{"an unresolved capture", captured("RSA", "$BITS"), unknown},
+		{"a list", captured("RSA", "1024,2048"), unknown},
+		{"a leading zero", captured("RSA", "01024"), unknown},
+		{"a sign", captured("RSA", "+1024"), unknown},
+		{"a space", captured("RSA", "1024 "), unknown},
+		{"bytes", captured("RSA", "256"), unknown},
+		{"no modulus size", captured("RSA", "1023"), unknown},
+		{"bytes on a known curve", captured("ECDSA", "32", "ellipticCurve", "P-256"), now2027},
+		{"a variable beside a size", captured("RSA", "bits", "keyLength", "1024"), already},
+
+		// Two sizes that disagree: the earliest date, inferred.
+		{"the same size twice", captured("RSA", "2048", "keyLength", "2048"), from2028},
+		{"a smaller keyLength", captured("RSA", "2048", "keyLength", "1024"), inferred(already, FactKeyBits)},
+		{"a larger keyLength", captured("RSA", "1024", "keyLength", "2048"), inferred(already, FactKeyBits)},
+		{"two sizes of one schedule", captured("RSA", "3072", "keyLength", "2048"), unknown},
+		{"another materialSize", captured("RSA", "1024", "materialSize", "4096"), inferred(already, FactKeyBits)},
+		{"another size in the name", captured("RSA-2048", "1024"), inferred(already, FactKeyBits)},
+	} {
+		t.Run(tt.name, func(t *testing.T) { checkDated(t, tt.metadata, tt.want) })
+	}
+}
+
 // Producer metadata, field for field, with dates read off NIST's page by hand.
 func TestNISTDeadlineOfProducerMetadata(t *testing.T) {
 	cnsa := 2030

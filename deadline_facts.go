@@ -5,6 +5,7 @@ package pqcdataset
 
 import (
 	"slices"
+	"strconv"
 	"strings"
 )
 
@@ -86,9 +87,22 @@ func keySizes(metadata map[string]string) []int {
 	return distinct(sizes)
 }
 
+// capturedSize reads keyLengthCapture, the source text of the argument that
+// sets a key's size: "2048", but also "bits" or "2 * 1024". Only a plain
+// decimal number that is the size in bits of a key of one of the algorithms
+// counts, since some symmetric ciphers capture bytes. It is 0 on any other.
+func (in *finding) capturedSize(metadata map[string]string) int {
+	text := metadata["keyLengthCapture"]
+	n := positive(text)
+	if strconv.Itoa(n) != text || !slices.ContainsFunc(in.open(), func(s *statement) bool { return s.canHaveSize(n) }) {
+		return 0
+	}
+	return n
+}
+
 // attachSizes gives each key size to the algorithms it can be about.
 func (in *finding) attachSizes(metadata map[string]string) {
-	for _, n := range keySizes(metadata) {
+	for _, n := range distinct(append(keySizes(metadata), in.capturedSize(metadata))) {
 		in.attachSize(n)
 	}
 }

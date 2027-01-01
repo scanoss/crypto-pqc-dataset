@@ -124,6 +124,11 @@ if ok {
 - **Fields that disagree** give the earliest date any of them supports, as inferred: IKE group 19
   with `ellipticCurve: P-384`, or a P-384 key of 256 bits, is dated as P-256. They never change the
   algorithm: EdDSA with `ellipticCurve: P-384` is EdDSA on an unknown curve.
+- **Captured sizes.** `keyLengthCapture` holds the source text of the argument that sets the key's
+  size. The dates read it when it is a plain decimal number that is a size in bits the algorithm's key
+  can have: `1024` on RSA is `disallowed`. Any other text (`bits`, `2 * 1024`) or a number of bytes
+  leaves the size unknown. Beside a `keyLength` that disagrees, the date is the earlier one, inferred.
+  Only the dates read this key; `Assess` and `ClassifyClassical` do not.
 - **Sizes in names.** A label that is only an algorithm and a number, such as `RSA-2048`, states its
   key's size, and the date is certain. The number in a longer name (`RSA-OAEP-3072`) could be
   something else, so without a size field its date is inferred. Up to 512 it is a digest's
