@@ -347,6 +347,10 @@ profiles:
         outcome: disallowed
         clause: "RSA key transport that does not conform to SP 800-56B, such as PKCS #1 v1.5 encryption: disallowed for new key establishment"
       - families: [RSA]
+        scheme: x9.31-signature
+        outcome: disallowed
+        clause: "RSA signatures by ANS X9.31: disallowed for new signatures at every modulus size"
+      - families: [RSA]
         min_key_bits: 2048
         outcome: deprecated
         deprecated_after: 2028-12-31

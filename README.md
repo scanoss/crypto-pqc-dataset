@@ -104,10 +104,10 @@ if ok {
 | ECDSA, ECDH, ECMQV or EC on P-224, P-256, K-233, K-283, B-233, B-283; Ed25519 | `deprecated` | 0 | 2027 | |
 | The same on K-409, K-571, B-409, B-571 | `deprecated` | 0 | 2032 | |
 | The same on P-384, P-521; Ed448; RSA of 2048 bits or more; DH and MQV on a safe-prime group of 2048 bits or more | `approved` | 2028 | 2032 | |
-| The same on P-192, K-163, B-163; RSA and DH under 2048 bits; DH with FIPS 186-type parameters (IKE groups 22 to 24); DSA; RSA PKCS #1 v1.5 encryption, as in the static RSA suites of TLS | `disallowed` | 0 | 0 | |
+| The same on P-192, K-163, B-163; RSA and DH under 2048 bits; DH with FIPS 186-type parameters (IKE groups 22 to 24); DSA; RSA PKCS #1 v1.5 encryption, as in the static RSA suites of TLS; RSA signatures by ANS X9.31 | `disallowed` | 0 | 0 | |
 | ECDSA, ECDH, ECMQV, EC or EdDSA, curve unknown | `deprecated` | 0 | 2027 | yes |
 | RSA or DH, size unknown; DH of 2048 bits or more on an unknown group | `approved` | 2028 | 2032 | yes |
-| X25519, X448, secp256k1, Brainpool, any other algorithm or curve NIST's page does not name | no NIST date | | | |
+| X25519, X448, secp256k1, Brainpool, SM2, GOST, ISO 9796 signatures, any other algorithm, scheme or curve NIST's page does not name | no NIST date | | | |
 
 - **Years** mean what they mean in `Family.Deadlines`: the last year before the change. 2027 is
   allowed through December 31, 2027.
@@ -118,14 +118,27 @@ if ok {
   its algorithms or none; `Missing` lists what is unknown, with `identity` for a curve or a label of
   some other algorithm. The dates are then the earliest the algorithm could have, and never "already
   disallowed" only because the key could be a weak one. The size of an EC key narrows its unknown
-  curve: one of 384 bits is not on P-256. Say that the date is inferred wherever it is shown.
+  curve: one of 384 bits is not on P-256. `materialSize` counts only for a key, so the size of a
+  nonce or a signature (`materialType`) narrows nothing. Say that the date is inferred wherever it
+  is shown.
 - **Fields that disagree** give the earliest date any of them supports, as inferred: IKE group 19
   with `ellipticCurve: P-384`, or a P-384 key of 256 bits, is dated as P-256. They never change the
-  algorithm: EdDSA with `ellipticCurve: P-384` is EdDSA on an unknown curve. A size that only the
-  name gives is inferred too, so `RSA-1024` with no size field is `disallowed` and inferred; up to
-  512 the number is a digest (`RSA-OAEP-256`) and no size.
-- **Curves** are also read from their object identifiers (`1.3.132.0.34`) and from the IKE group
-  numbers. A placeholder such as `unknown` in a curve field is no curve and hides none.
+  algorithm: EdDSA with `ellipticCurve: P-384` is EdDSA on an unknown curve.
+- **Sizes in names.** A label that is only an algorithm and a number, such as `RSA-2048`, states its
+  key's size, and the date is certain. The number in a longer name (`RSA-OAEP-3072`) could be
+  something else, so without a size field its date is inferred. Up to 512 it is a digest's
+  (`RSA-OAEP-256`) and no size. `RSA/EC` names two options and gets the earlier date, inferred.
+- **Curves** are also read from names (`ECDH-secp256k1`), object identifiers (`1.3.132.0.34`), IKE
+  group numbers and `algorithmParameterSetIdentifier`, which can name a DH group too (`modp2048`). A
+  bare number there is no curve and no size. A curve NIST does not date settles that there is no
+  date, and no size brings one back. A name the dataset does not have counts as such a curve when it
+  is in CycloneDX's form (`anssi/FRP256v1`); any other word, or a placeholder such as `unknown`,
+  leaves the curve unknown.
+- **The specific name wins** over a broad family NIST dates: `algorithmFamily: ECDSA` with
+  `algorithmName: SM2` gets no date. The family `Classify` gives does not change.
+- **Words for elliptic curves.** `EC` or `ECC` alone is a key on an unknown curve. Beside another
+  algorithm (`EC-ElGamal`, `EC-Schnorr`, or the family `ECIES`) it is part of that algorithm's name,
+  and `hash-to-curve` is a computation: neither gets a date.
 - **PKCS #1 v1.5** is read from the algorithm name, `algorithmPadding` or `padding`, and its use from
   the name (`RSAES`, `RSASSA`, a digest), `operation` or `algorithmPrimitive`. Encryption and key
   transport are `disallowed` already and signatures have the RSA dates. When nothing states the use,
@@ -147,8 +160,12 @@ if ok {
 `DeadlinesOf(asset)` adds the other sources' dates (CNSA 2.0) and leaves out the superseded IR 8547
 ones; its first entry's `EarliestYear()` is the finding's next date.
 
-NIST also disallows what this API does not tell apart: ANS X9.31 signatures (read as RSA) and key
-agreement that does not conform to SP 800-56A.
+NIST also disallows key agreement that does not conform to SP 800-56A, which this API does not tell
+apart.
+
+[`testdata/nist-shapes.json`](testdata/nist-shapes.json) holds more than a thousand metadata shapes
+seen in scanner output with the date each must get and the reason. Add a shape there when a finding
+gets a wrong date.
 
 ## How classification works
 

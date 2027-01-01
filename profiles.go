@@ -130,7 +130,7 @@ type Asset struct {
 	// dates is what NISTDeadline reads instead of the public facts, which are
 	// unknown when the fields disagree; nil on an asset a caller builds.
 	dates *datesRead
-	// scheme is set on an RSA asset whose metadata states PKCS #1 v1.5.
+	// scheme is set on an RSA asset whose metadata states PKCS #1 v1.5 or X9.31.
 	scheme rsaScheme
 }
 
@@ -151,7 +151,7 @@ var (
 // known only when they all agree on it. A curve is never read from
 // algorithmParameterSetIdentifier, which is the hash size on "ECDSA-SHA384"
 // and 255 on X25519; that field gives the parameter of a post-quantum family
-// only.
+// only. NISTDeadline does read a curve or a group that is spelled there.
 func AssetFromMetadata(metadata map[string]string) (Asset, bool) {
 	if isTLSFinding(metadata) {
 		return tlsAsset(metadata, readTLS(metadata))
@@ -710,7 +710,7 @@ func (r *rule) validateNames(d *dataset) error {
 }
 
 func (r *rule) validateConditions(d *dataset) error {
-	if r.Scheme != "" && r.Scheme != schemePKCS1Encryption {
+	if r.Scheme != "" && r.Scheme != schemePKCS1Encryption && r.Scheme != schemeX931 {
 		return fmt.Errorf("unknown scheme %q", r.Scheme)
 	}
 	for _, name := range r.Curves {

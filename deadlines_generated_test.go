@@ -119,12 +119,20 @@ func citedFamilies(d *AssetDeadline) []string {
 }
 
 func oidOf(curve string) string {
-	for oid, name := range curveOIDs {
-		if name == curve {
+	for oid, name := range standardOIDs {
+		if c, _ := ResolveCurve(name); c.Name == curve {
 			return oid
 		}
 	}
 	return ""
+}
+
+// genCurveSizes are the sizes producers give a key on each curve: of the field
+// and, where it differs, of the encoding.
+var genCurveSizes = map[string][]int{
+	"nist/P-192": {192}, "nist/P-224": {224}, "nist/P-256": {256}, "nist/P-384": {384}, "nist/P-521": {521, 528},
+	"nist/K-233": {233, 240}, "nist/K-409": {409, 416}, "nist/B-163": {163, 168}, "nist/B-571": {571, 576},
+	"other/Ed25519": {255, 256}, "other/Ed448": {448, 456},
 }
 
 // One algorithm with a curve field and a size field: the date is certain
@@ -189,7 +197,7 @@ func checkOneAlgorithm(t *testing.T, m map[string]string, alg *genAlgorithm, cur
 	default:
 		c := curveNamed(stated)
 		certain = stated != "" && (curve == "" || curve == stated) && slices.Contains(alg.classes, c.Class) &&
-			(size == 0 || size == c.Bits || size == (c.Bits+7)/8*8 || (size == 255 && c.Class != Weierstrass && c.Bits == 256))
+			(size == 0 || slices.Contains(genCurveSizes[stated], size))
 		want = dates[stated]
 	}
 	switch {
