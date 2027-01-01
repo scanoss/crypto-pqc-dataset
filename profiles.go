@@ -165,8 +165,9 @@ func fieldsAsset(metadata map[string]string) (Asset, bool) {
 	if !ok {
 		return Asset{}, false
 	}
-	a.Parts = partsOf(metadata, a.Family)
-	a.setDates(readDates(metadata, a.Family, nil))
+	curves := fieldCurves(metadata)
+	a.Parts = partsOf(metadata, a.Family, curves)
+	a.setDates(readDates(metadata, a.Family, nil, curves))
 	a.doubt = approvalDoubt(metadata, a)
 	return a, true
 }
@@ -178,7 +179,7 @@ func fieldsAsset(metadata map[string]string) (Asset, bool) {
 // is the hybrid's half, and a bare curve or EC key ("secp384r1") beside an
 // elliptic-curve algorithm states its curve. Each part keeps the asset's
 // curve, size and parameter fields.
-func partsOf(metadata map[string]string, f Family) []Asset {
+func partsOf(metadata map[string]string, f Family, curves []string) []Asset {
 	shared := maps.Clone(metadata)
 	for _, key := range familySources {
 		delete(shared, key)
@@ -197,7 +198,7 @@ func partsOf(metadata map[string]string, f Family) []Asset {
 			m := maps.Clone(shared)
 			m[key] = algorithm
 			if part, ok := assetOf(m); ok {
-				part.setDates(readDates(m, part.Family, nil))
+				part.setDates(readDates(m, part.Family, nil, curves))
 				parts = append(parts, part)
 			}
 		}
@@ -205,18 +206,23 @@ func partsOf(metadata map[string]string, f Family) []Asset {
 	return parts
 }
 
-// setDates keeps what readDates read, with the public facts it was read beside.
-func (a *Asset) setDates(algorithms []datedAlgorithm) {
+// setDates keeps what readDates read, with the public facts it was read
+// beside, and the RSA scheme when every RSA algorithm of it has that one.
+func (a *Asset) setDates(algorithms []statement) {
 	a.dates = &datesRead{algorithms: algorithms, facts: factsNow(a)}
+	if a.Family.Name != familyRSA {
+		return
+	}
+	var schemes []rsaScheme
 	for i := range algorithms {
-		// Algorithms of one family that differ leave the use unknown.
-		switch s := algorithms[i].schemes; {
-		case a.Family.Name != familyRSA || algorithms[i].family != familyRSA || len(s) == 0:
-		case len(s) > 1 || (a.scheme != "" && a.scheme != s[0]):
-			a.scheme = schemePKCS1
-		case s[0] != "":
-			a.scheme = s[0]
+		if algorithms[i].family == familyRSA {
+			schemes = append(schemes, algorithms[i].rsa.schemes()...)
 		}
+	}
+	if schemes = distinct(schemes); len(schemes) == 1 {
+		a.scheme = schemes[0]
+	} else if len(schemes) > 1 {
+		a.scheme = schemePKCS1
 	}
 }
 
@@ -567,11 +573,10 @@ func (r *rule) conditions(a *Asset) (missing []Fact, holds bool) {
 		return ok
 	}
 	// A family that can use a curve or a finite-field group uses one of them.
-	either := !modulusFamilies[a.Family.Name]
-	onCurve, inGroup := a.Curve.Name != "", a.DHGroup.Name != ""
+	otherKind := a.Curve.Name != "" && !modulusFamilies[a.Family.Name]
 	holds = check(r.Scheme != "", FactOperation, a.scheme != schemePKCS1, a.scheme == r.Scheme) &&
-		check(len(r.Curves) > 0, FactCurve, onCurve || (either && inGroup), slices.Contains(r.Curves, a.Curve.Name)) &&
-		check(len(r.DHGroups) > 0, FactDHGroup, inGroup || (either && onCurve), slices.Contains(r.DHGroups, a.DHGroup.Name)) &&
+		check(len(r.Curves) > 0, FactCurve, a.Curve.Name != "", slices.Contains(r.Curves, a.Curve.Name)) &&
+		check(len(r.DHGroups) > 0, FactDHGroup, a.DHGroup.Name != "" || otherKind, slices.Contains(r.DHGroups, a.DHGroup.Name)) &&
 		check(len(r.Parameters) > 0, FactParameter, a.Parameter > 0, slices.Contains(r.Parameters, a.Parameter)) &&
 		check(r.MinKeyBits > 0, FactKeyBits, a.KeyBits > 0, a.KeyBits >= r.MinKeyBits)
 	return missing, holds

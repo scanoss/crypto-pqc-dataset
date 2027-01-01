@@ -300,6 +300,17 @@ profiles:
     citation_kind: primary
     effective: 2026-12-30
     rules:
+      - families: [MQV]
+        dh_groups: [modp2048, modp3072, modp4096, modp6144, modp8192, ffdhe2048, ffdhe3072, ffdhe4096, ffdhe6144, ffdhe8192]
+        min_key_bits: 2048
+        outcome: deprecated
+        deprecated_after: 2028-12-31
+        disallowed_after: 2032-12-31
+        clause: "Finite-field MQV on a safe-prime group of 2048 bits or more: deprecated after 2028, disallowed after 2032 for new key establishment"
+      - families: [MQV]
+        dh_groups: [modp768, modp1024, modp1536, rfc5114-1024-160, rfc5114-2048-224, rfc5114-2048-256]
+        outcome: disallowed
+        clause: "Finite-field MQV under 2048 bits, or with FIPS 186-type parameters: disallowed for new key establishment"
       - families: [ECDSA, EC, ECDH, MQV]
         curves: [nist/P-224, nist/P-256, nist/K-233, nist/K-283, nist/B-233, nist/B-283]
         outcome: deprecated
@@ -331,17 +342,6 @@ profiles:
         deprecated_after: 2028-12-31
         disallowed_after: 2032-12-31
         clause: "EdDSA on edwards448 (Ed448): deprecated after 2028, disallowed after 2032 for new signatures"
-      - families: [MQV]
-        dh_groups: [modp2048, modp3072, modp4096, modp6144, modp8192, ffdhe2048, ffdhe3072, ffdhe4096, ffdhe6144, ffdhe8192]
-        min_key_bits: 2048
-        outcome: deprecated
-        deprecated_after: 2028-12-31
-        disallowed_after: 2032-12-31
-        clause: "Finite-field MQV on a safe-prime group of 2048 bits or more: deprecated after 2028, disallowed after 2032 for new key establishment"
-      - families: [MQV]
-        dh_groups: [modp768, modp1024, modp1536, rfc5114-1024-160, rfc5114-2048-224, rfc5114-2048-256]
-        outcome: disallowed
-        clause: "Finite-field MQV under 2048 bits, or with FIPS 186-type parameters: disallowed for new key establishment"
       - families: [RSA]
         scheme: pkcs1-v1_5-encryption
         outcome: disallowed

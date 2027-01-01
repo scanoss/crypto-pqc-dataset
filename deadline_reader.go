@@ -4,57 +4,81 @@
 package pqcdataset
 
 import (
+	"fmt"
 	"regexp"
 	"slices"
 	"strings"
 )
 
-// An asset's public facts are known only when every field agrees on them. A
-// date needs more: which values the fields support when they disagree, and
-// which of them belongs to which algorithm of a list. datesRead keeps that
-// for NISTDeadline, beside the public facts and never instead of them.
+// NISTDeadline needs more than an asset's public facts: which algorithms the
+// metadata states, and which facts belong to which. One rule holds here: a date
+// is certain only when every fact behind it belongs to the algorithm it dates
+// and can be that algorithm's. A fact that fits several algorithms, contradicts
+// one or fits none makes the date the earliest the stated algorithm can have,
+// inferred. A fact never changes which algorithm is dated.
 
 // datesRead is what AssetFromMetadata read for NISTDeadline.
 type datesRead struct {
-	algorithms []datedAlgorithm
-	// facts are the public facts read beside it: an asset whose caller changed
-	// one is dated by its public fields.
-	facts datedFacts
+	algorithms []statement
+	// facts are the public facts of the asset and its parts when it was read: an
+	// asset whose caller changed one is dated by its public fields.
+	facts []datedFacts
 }
 
 type datedFacts struct {
 	family, curve, group string
 	bits, parts          int
+	dates                *datesRead // of a part
 }
 
-func factsNow(a *Asset) datedFacts {
-	return datedFacts{a.Family.Name, a.Curve.Name, a.DHGroup.Name, a.KeyBits, len(a.Parts)}
+func factsNow(a *Asset) []datedFacts {
+	out := make([]datedFacts, 0, len(a.Parts)+1)
+	out = append(out, datedFacts{a.Family.Name, a.Curve.Name, a.DHGroup.Name, a.KeyBits, len(a.Parts), nil})
+	for i := range a.Parts {
+		p := &a.Parts[i]
+		out = append(out, datedFacts{p.Family.Name, p.Curve.Name, p.DHGroup.Name, p.KeyBits, len(p.Parts), p.dates})
+	}
+	return out
 }
 
-// datedAlgorithm is one classical algorithm a field states, with every value
-// the metadata supports for its facts.
-type datedAlgorithm struct {
+// statement is one classical algorithm the metadata states and the facts that
+// can be its own. Several values of one fact leave it unknown.
+type statement struct {
 	family, field string
-	// alone is set on the only entry of a field that is no cipher suite: a
-	// label, which another field may refine ("ECDH" beside "X25519").
-	alone, suite bool
-	// certificate marks another asset's algorithm: no field states its facts.
-	certificate bool
-	// ecOnly is set on ECMQV, which has no finite-field group, and ffOnly on
-	// FFDH and DHE, which have one whatever curve another word spells.
-	ecOnly, ffOnly bool
-	// curves may hold "", a curve field's spelling that names none.
+	// label is set on the only algorithm of a field that names the asset.
+	label bool
+	// closed is set on an algorithm no other field states a fact about: a
+	// certificate's signature algorithm, or the RSA key transport of a suite.
+	closed bool
+	// ecOnly is set on ECMQV, which has no finite-field group.
+	ecOnly bool
+	// group is set on an elliptic-curve group spelled as an IKE number, "DH19",
+	// which the label familyDH repeats; finite on a label that rules it out, "FFDH".
+	group, finite bool
+	// curves holds "" for an unknown curve beside the known ones, sizes 0.
 	curves, groups []string
-	// sizes are the size fields' and named the numbers in the name, which may
-	// be a modulus: "RSA-2048".
-	sizes, named []int
-	schemes      []rsaScheme
+	sizes          []int
+	// named are the sizes only the name gives: "RSA-2048".
+	named []int
+	rsa   rsaEvidence
+	// doubt lists what the facts that do not fit leave unknown.
+	doubt []Fact
 }
 
 // namedHybrid is a hybrid a field names, which has no date of its own.
 type namedHybrid struct {
 	family          Family
 	field, spelling string
+}
+
+// finding is what the metadata states: algorithms in use, hybrids and the key
+// sizes of the ciphers beside them.
+type finding struct {
+	algorithms []statement
+	hybrids    []namedHybrid
+	cipherBits []int
+	// safe is set when a field names the asset after a quantum-safe algorithm.
+	safe bool
 }
 
 // rsaScheme tells apart the RSA scheme NIST dates on its own; empty is any other.
@@ -67,45 +91,125 @@ const (
 	schemePKCS1 rsaScheme = "pkcs1-v1_5"
 )
 
-// curveFamilies are the families whose name is a curve or a set of curves,
-// each with one of them: NIST dates none, so which one does not matter.
-var curveFamilies = map[string]string{"secp256k1": "secg/secp256k1", "Brainpool": "brainpool/brainpoolP256r1", "SM2": "oscaa/SM2"}
-
-const familyECDH = "ECDH"
-
-// curveDated are the families NIST dates by curve.
-var curveDated = map[string]bool{"EC": true, "ECDSA": true, familyECDH: true, "MQV": true, "EdDSA": true}
-
-// namedModulus is the size above which a number in a name may be a modulus:
-// up to it, it is a digest ("RSA-OAEP-256") or a version ("RSA1_5").
-const namedModulus = 512
-
-// readDates reads the metadata of an asset of family f; tls are the parts of
-// a TLS finding, nil on any other.
-func readDates(metadata map[string]string, f Family, tls []tlsPart) []datedAlgorithm {
-	var algorithms []datedAlgorithm
-	var hybrids []namedHybrid
-	if tls != nil {
-		algorithms, hybrids = tlsAlgorithms(tls)
-	} else {
-		algorithms, hybrids = fieldAlgorithms(metadata, f)
-	}
-	if f.PQCStatus == Hybrid && len(hybrids) == 0 {
-		hybrids = append(hybrids, namedHybrid{family: f}) // a pair of fields
-	}
-	if len(algorithms) == 0 && len(hybrids) == 0 && f.PQCStatus == Vulnerable {
-		algorithms = []datedAlgorithm{{family: f.Name, alone: true}}
-	}
-	algorithms = dropLabels(algorithms, hybrids)
-	attachCurves(algorithms, hybrids, fieldCurves(metadata))
-	attachSizes(algorithms, metadata, tls != nil)
-	attachSchemes(algorithms, metadata)
-	return algorithms
+// rsaEvidence is what the metadata says about the scheme of an RSA algorithm.
+type rsaEvidence struct {
+	pkcs1, other    bool // PKCS #1 v1.5, and OAEP or PSS
+	encrypts, signs bool
+	// useUnsure is set when the stated use can be another algorithm's.
+	useUnsure bool
 }
 
-// fieldAlgorithms reads the asset's own names, and a certificate's signature
+func (e rsaEvidence) or(f rsaEvidence) rsaEvidence {
+	return rsaEvidence{
+		e.pkcs1 || f.pkcs1, e.other || f.other, e.encrypts || f.encrypts, e.signs || f.signs, e.useUnsure || f.useUnsure,
+	}
+}
+
+// schemes lists the schemes the evidence supports.
+func (e rsaEvidence) schemes() []rsaScheme {
+	if !e.pkcs1 {
+		return []rsaScheme{""}
+	}
+	var out []rsaScheme
+	if e.encrypts {
+		out = append(out, schemePKCS1Encryption)
+	}
+	if e.signs || e.other {
+		out = append(out, "") // a signature has the dates of any other scheme
+	}
+	if e.useUnsure || (!e.encrypts && (e.other || !e.signs)) {
+		out = append(out, schemePKCS1)
+	}
+	return out
+}
+
+// nameField is the metadata field with the finding's own spelling.
+const nameField = "algorithmName"
+
+const (
+	familyDH    = "DH"
+	familyEC    = "EC"
+	familyECDH  = "ECDH"
+	familyECDSA = "ECDSA"
+	familyMQV   = "MQV"
+)
+
+// curveClassesOf are the families NIST dates by curve, with the classes of
+// curve each can use.
+var curveClassesOf = map[string][]CurveClass{
+	familyEC:    {Weierstrass, PairingFriendly, Montgomery, Edwards},
+	familyECDSA: {Weierstrass, PairingFriendly},
+	familyECDH:  {Weierstrass, PairingFriendly, Montgomery},
+	familyMQV:   {Weierstrass, PairingFriendly},
+	"EdDSA":     {Edwards},
+}
+
+// curveFamilies are the families that are an elliptic-curve key on a curve NIST
+// does not date, each with such a curve.
+var curveFamilies = map[string]string{"secp256k1": "secg/secp256k1", "Brainpool": "brainpool/brainpoolP256r1"}
+
+// minModulus is the smallest size read as a modulus beside other readings: a
+// smaller number is a curve's, a digest's or a cipher's.
+const minModulus = 512
+
+func modulusSize(n int) bool { return n >= minModulus && n%8 == 0 }
+
+func curveNamed(name string) Curve {
+	c, _ := mustLoad().curves.lookup(name)
+	return c
+}
+
+func (s *statement) onCurve() bool { return curveClassesOf[s.family] != nil }
+
+// canUse reports whether the algorithm exists on a curve; "" is any curve.
+func (s *statement) canUse(curve string) bool {
+	return curve == "" || slices.Contains(curveClassesOf[s.family], curveNamed(curve).Class)
+}
+
+// canHaveSize reports whether a size can be the algorithm's: a modulus, or the
+// size of a curve it can use.
+func (s *statement) canHaveSize(n int) bool {
+	if (modulusFamilies[s.family] || (s.family == familyMQV && !s.ecOnly)) && modulusSize(n) {
+		return true
+	}
+	rows := mustLoad().curves.rows
+	return s.onCurve() && len(s.groups) == 0 &&
+		slices.ContainsFunc(rows, func(c Curve) bool {
+			return slices.Contains(curveClassesOf[s.family], c.Class) && curveHasSize(c, n)
+		})
+}
+
+// curveHasSize reports a key size of the curve: its bits, or those of its
+// encoding, a whole number of bytes, with one more on Ed448 (RFC 8032).
+// Curve25519 and edwards25519 are also given as 255 bits.
+func curveHasSize(c Curve, n int) bool {
+	return n == c.Bits || n == (c.Bits+7)/8*8 || (n == 255 && c.Bits == 256 && c.Class != Weierstrass) ||
+		(n == 456 && c.Name == "other/Ed448")
+}
+
+// readDates reads the metadata of an asset of family f. tls are the parts of a
+// TLS finding, nil on any other; curves are its fieldCurves, which the parts of
+// a list share.
+func readDates(metadata map[string]string, f Family, tls []tlsPart, curves []string) []statement {
+	var in finding
+	if tls != nil {
+		in.readTLS(tls)
+	} else {
+		in.readFields(metadata, f)
+	}
+	if len(in.algorithms) == 0 && len(in.hybrids) == 0 && f.PQCStatus == Vulnerable {
+		in.algorithms = []statement{{family: f.Name}}
+	}
+	in.mergeLabels()
+	in.attachCurves(curves)
+	in.attachSizes(metadata)
+	in.attachPadding(metadata)
+	return in.algorithms
+}
+
+// readFields reads the asset's own names, and a certificate's signature
 // algorithm when the family comes from there.
-func fieldAlgorithms(metadata map[string]string, f Family) (out []datedAlgorithm, hybrids []namedHybrid) {
+func (in *finding) readFields(metadata map[string]string, f Family) {
 	own := map[string]string{"classicalAlgorithm": metadata["classicalAlgorithm"]}
 	for _, key := range ownNames {
 		own[key] = metadata[key]
@@ -117,97 +221,156 @@ func fieldAlgorithms(metadata map[string]string, f Family) (out []datedAlgorithm
 	for _, key := range keys {
 		names := algorithmsIn(oidPrefix.ReplaceAllString(metadata[key], ""))
 		for _, name := range names {
-			found, hybrid := algorithmsOf(key, name, familiesNamed(name))
-			out, hybrids = append(out, labels(found, len(names) == 1)...), append(hybrids, hybrid...)
+			in.readEntry(key, name, partsNamed(name), len(names) == 1)
 		}
 	}
-	return out, hybrids
 }
 
-// tlsAlgorithms reads the entries of a TLS finding that are in use.
-func tlsAlgorithms(parts []tlsPart) (out []datedAlgorithm, hybrids []namedHybrid) {
+// readTLS reads the entries of a TLS finding that are in use.
+func (in *finding) readTLS(parts []tlsPart) {
 	entries := map[string]int{}
 	for i := range parts {
 		entries[parts[i].field]++
 	}
 	for i := range parts {
 		p := &parts[i]
-		suite := false
-		names := []string{p.spelling}
-		switch p.reading.(type) {
-		case algorithmReading:
-			names = algorithmsIn(p.spelling)
+		alone := entries[p.field] == 1
+		switch r := p.reading.(type) {
 		case suiteReading:
-			suite = true
+			in.readEntry(p.field, p.spelling, partsOfSuite(r.components), false)
+		case algorithmReading:
+			names := algorithmsIn(p.spelling)
+			if len(names) == 1 {
+				in.readEntry(p.field, p.spelling, r.parts, alone)
+				continue
+			}
+			for _, name := range names {
+				in.readEntry(p.field, name, partsNamed(name), false)
+			}
 		case unknownReading: // may be a curve no family has as an alias
-		default:
-			continue
-		}
-		for _, name := range names {
-			families := familiesOf(p.reading)
-			if len(names) > 1 {
-				families = familiesNamed(name)
-			}
-			found, hybrid := algorithmsOf(p.field, name, families)
-			for j := range found {
-				found[j].suite = suite
-			}
-			alone := entries[p.field] == 1 && len(names) == 1 && !suite
-			out, hybrids = append(out, labels(found, alone)...), append(hybrids, hybrid...)
+			in.readEntry(p.field, p.spelling, nil, alone)
 		}
 	}
-	return out, hybrids
 }
 
-func labels(algorithms []datedAlgorithm, alone bool) []datedAlgorithm {
-	for i := range algorithms {
-		algorithms[i].alone = alone && len(algorithms) == 1
-	}
-	return algorithms
-}
-
-// familiesNamed lists the families one entry of a name spells.
-func familiesNamed(name string) []Family {
-	var out []Family
-	if f, ok := familyOf(map[string]string{"algorithmName": name}); ok {
-		if f.PQCStatus == Hybrid {
-			return []Family{f}
-		}
-		out = append(out, f)
-	}
-	return append(out, familiesOf(algorithmReading{parts: partsOfName(name, false, mustClassical())})...)
-}
-
-// algorithmsOf gives the classical algorithms of one entry, each with the
-// facts the entry spells, or the hybrid the entry is.
-func algorithmsOf(field, name string, families []Family) ([]datedAlgorithm, []namedHybrid) {
-	if h, ok := hybridOf(families); ok {
-		return nil, []namedHybrid{{h, field, name}}
-	}
-	var classical []string
-	for i := range families {
-		if families[i].PQCStatus == Vulnerable {
-			classical = append(classical, families[i].Name)
+// partsNamed splits one name into its algorithms.
+func partsNamed(name string) []classicalPart {
+	parts := partsOfName(name, false, mustClassical())
+	if !slices.ContainsFunc(parts, func(p classicalPart) bool { return p.family.PQCStatus == Vulnerable }) {
+		if f, ok := familyOf(map[string]string{nameField: name}); ok {
+			parts = append(parts, classicalPart{family: f, run: name})
 		}
 	}
+	return parts
+}
+
+// readEntry reads one entry: a hybrid, or each classical algorithm it names
+// with the facts its own spelling states.
+func (in *finding) readEntry(field, name string, parts []classicalPart, alone bool) {
+	if h, ok := hybridOf(familiesOf(algorithmReading{parts: parts})); ok {
+		in.hybrids = append(in.hybrids, namedHybrid{h, field, name})
+		return
+	}
+	entry := finding{}
 	curves := curvesSpelled(name)
-	if len(families) == 0 && len(curves) > 0 {
-		classical = []string{"EC"} // a curve no family has as an alias: "K-409"
-	}
-	// A curve or a group beside the algorithm that uses it is no second one.
-	hasCurve := func(f string) bool { return f != "EC" && (curveDated[f] || curveFamilies[f] != "") }
-	refined := slices.ContainsFunc(classical, hasCurve)
-	mqv := slices.Contains(classical, "MQV")
-	var out []datedAlgorithm
-	for _, family := range distinct(classical) {
-		if (family == "EC" && refined) || (family == "DH" && mqv) {
-			continue
+	for i := range parts {
+		switch p := &parts[i]; {
+		case p.family.PQCStatus == Safe:
+			in.safe = in.safe || (alone && slices.Contains(ownNames, field))
+		case p.family.PQCStatus == NotApplicable && !mustTLS().macs[p.family.Name]:
+			in.cipherBits = append(in.cipherBits, numbersIn(p.run)...)
+		case p.family.PQCStatus != Vulnerable, p.family.Name == familyEC && len(curvesSpelled(p.run)) > 0:
+			// The second is a curve of the algorithm beside it.
+		default:
+			s := statementOf(&p.family, p.run)
+			if s.family == familyRSA {
+				s.rsa = evidenceIn(name)
+			}
+			entry.add(&s)
 		}
-		a := datedAlgorithm{family: family, field: field, certificate: isOtherAsset(field)}
-		a.readName(name, curves)
-		out = append(out, a)
 	}
-	return out, nil
+	entry.useKeyTransport(parts)
+	if len(entry.algorithms) == 0 && len(curves) > 0 {
+		entry.algorithms, curves = []statement{{family: familyEC, curves: curves}}, nil
+	}
+	entry.useGroupForMQV()
+	entry.attachCurves(curves)
+	entry.attachNamedSizes(name)
+	in.take(&entry, field, alone)
+}
+
+// take adds the algorithms of an entry of a field, alone in it or not.
+func (in *finding) take(entry *finding, field string, alone bool) {
+	for i := range entry.algorithms {
+		s := &entry.algorithms[i]
+		s.field, s.closed = field, s.closed || isOtherAsset(field)
+		s.label = alone && len(entry.algorithms) == 1 && slices.Contains(ownNames, field)
+		in.algorithms = append(in.algorithms, *s)
+	}
+}
+
+// useKeyTransport states the scheme of a suite whose key exchange is RSA. By
+// RFC 5246 Sec. 7.4.7.1 its premaster secret is encrypted with
+// RSAES-PKCS1-v1_5, whatever the size of the key.
+func (in *finding) useKeyTransport(parts []classicalPart) {
+	if !slices.ContainsFunc(parts, func(p classicalPart) bool { return p.component == mustTLS().keyTransportMarker }) {
+		return
+	}
+	for i := range in.algorithms {
+		if s := &in.algorithms[i]; s.family == familyRSA {
+			s.closed, s.rsa = true, rsaEvidence{pkcs1: true, encrypts: true}
+		}
+	}
+}
+
+// statementOf gives the algorithm one run of a name spells.
+func statementOf(f *Family, run string) statement {
+	s := statement{family: f.Name, curves: curvesSpelled(run)}
+	d := mustLoad()
+	for _, i := range d.dhGroups.all(run) {
+		s.groups = append(s.groups, d.dhGroups.rows[i].Name)
+	}
+	switch curve := curveFamilies[f.Name]; {
+	case curve != "":
+		s.family = familyEC
+		if len(s.curves) == 0 {
+			s.curves = []string{curve}
+		}
+	case f.Name == familyDH && len(s.curves) > 0:
+		s.family = familyECDH
+	case f.Name == familyDH:
+		s.finite = strings.Contains(normalize(run), "FF")
+	case f.Name == familyMQV:
+		s.ecOnly = strings.Contains(normalize(run), "ECMQV")
+	case !s.onCurve():
+		s.curves = nil
+	}
+	s.group = len(s.curves) > 0 && strings.HasPrefix(normalize(run), familyDH)
+	return s
+}
+
+// statementOfAsset reads the public facts of an asset a caller built or
+// changed by the same rule as metadata.
+func statementOfAsset(a *Asset) statement {
+	in := finding{algorithms: []statement{{family: a.Family.Name}}}
+	s := &in.algorithms[0]
+	if curve := curveFamilies[a.Family.Name]; curve != "" {
+		s.family, s.curves = familyEC, []string{curve}
+	}
+	switch {
+	case a.DHGroup.Name == "":
+	case s.family == familyDH || s.family == familyMQV:
+		s.groups = []string{a.DHGroup.Name}
+	default:
+		in.doubtAll(FactIdentity)
+	}
+	if a.Curve.Name != "" {
+		in.attachCurves([]string{a.Curve.Name})
+	}
+	in.attachSize(a.KeyBits)
+	s.rsa.pkcs1 = a.scheme != ""
+	s.rsa.encrypts = a.scheme == schemePKCS1Encryption
+	return *s
 }
 
 // hybridOf gives the hybrid the families of one entry are.
@@ -223,90 +386,177 @@ func hybridOf(families []Family) (Family, bool) {
 	return h, ok
 }
 
-// readName reads the facts the entry's own name, which spells curves, states.
-func (a *datedAlgorithm) readName(name string, curves []string) {
-	f, _, _ := Resolve(a.family)
-	if c := curveFamilies[a.family]; c != "" {
-		a.family, a.curves = "EC", []string{c}
-	}
-	if len(curves) > 0 && (f.Name == "DH" || !modulusFamilies[f.Name]) {
-		a.curves = curves
-	}
-	if f.Name == "DH" || f.Name == "MQV" {
-		d := mustLoad()
-		for _, i := range d.dhGroups.all(name) {
-			a.groups = append(a.groups, d.dhGroups.rows[i].Name)
+// add adds an algorithm of an entry, as more facts of the one it already names.
+func (in *finding) add(s *statement) {
+	for i := range in.algorithms {
+		if t := &in.algorithms[i]; t.family == s.family {
+			t.merge(s)
+			return
 		}
-		token := normalize(name)
-		a.ecOnly = strings.Contains(token, "ECMQV")
-		a.ffOnly = strings.Contains(token, "FFDH") || strings.Contains(strings.ReplaceAll(token, "ECDHE", ""), "DHE")
 	}
-	if modulusFamilies[f.Name] && len(a.groups) == 0 {
-		numbers, _ := parametersIn(name, f)
-		for _, word := range splitName(name) {
-			if n := positive(word); n%256 == 0 { // "RSA-PKCS1-1024"
-				numbers = append(numbers, n)
-			}
-		}
-		a.named = distinct(slices.DeleteFunc(numbers, func(n int) bool { return n <= namedModulus }))
-	}
-	if f.Name == familyRSA {
-		a.schemes = schemesOf(name)
+	in.algorithms = append(in.algorithms, *s)
+}
+
+func (s *statement) merge(t *statement) {
+	s.curves = distinct(slices.Concat(s.curves, t.curves))
+	s.groups = distinct(slices.Concat(s.groups, t.groups))
+	s.sizes = distinct(slices.Concat(s.sizes, t.sizes))
+	s.named = distinct(slices.Concat(s.named, t.named))
+	s.rsa = s.rsa.or(t.rsa)
+	s.doubt = distinct(slices.Concat(s.doubt, t.doubt))
+	s.ecOnly = s.ecOnly || t.ecOnly
+}
+
+func (s *statement) bare() bool {
+	return len(s.curves)+len(s.groups)+len(s.named)+len(s.doubt) == 0 && s.rsa == (rsaEvidence{})
+}
+
+func (in *finding) drop(i int) { in.algorithms = slices.Delete(in.algorithms, i, i+1) }
+
+// useGroupForMQV gives MQV the finite-field group its name spells: "MQV-ffdhe3072".
+func (in *finding) useGroupForMQV() {
+	mqv := slices.IndexFunc(in.algorithms, func(s statement) bool { return s.family == familyMQV })
+	dh := slices.IndexFunc(in.algorithms, func(s statement) bool { return s.family == familyDH && len(s.groups) > 0 })
+	if mqv >= 0 && dh >= 0 {
+		in.algorithms[mqv].groups = in.algorithms[dh].groups
+		in.drop(dh)
 	}
 }
 
-func (a *datedAlgorithm) bare() bool {
-	return len(a.curves) == 0 && len(a.groups) == 0 && len(a.named) == 0 && len(a.schemes) == 0
+// mergeLabels makes one algorithm of the labels that name the same one
+// ("RSA" and "RSA-2048"), drops a label with no facts that another field
+// spells out, and then the classical label of a hybrid.
+func (in *finding) mergeLabels() {
+	for i := 0; i < len(in.algorithms); i++ {
+		s := &in.algorithms[i]
+		if s.label && (in.mergeLabel(i) || in.isHalf(s)) {
+			in.drop(i)
+			i--
+		}
+	}
+	in.doubtLabels()
+	seen := map[string]bool{}
+	in.algorithms = slices.DeleteFunc(in.algorithms, func(s statement) bool {
+		s.field, s.label = "", false
+		key := fmt.Sprint(s)
+		again := seen[key]
+		seen[key] = true
+		return again
+	})
 }
 
-// dropLabels drops a label that another field refines: a name of the same
-// family, or a hybrid the label is the classical half of. A classical
-// algorithm listed beside a hybrid is a fallback, and stays.
-func dropLabels(algorithms []datedAlgorithm, hybrids []namedHybrid) []datedAlgorithm {
-	var out []datedAlgorithm
-	for i := range algorithms {
-		a := &algorithms[i]
-		refines := func(b datedAlgorithm) bool {
-			return b.field != a.field && !b.certificate && b.family == a.family
+// doubtLabels marks labels that name the asset after different algorithms: one
+// of them is wrong. A curve's name beside an algorithm on curves is no other one.
+func (in *finding) doubtLabels() {
+	var labels []*statement
+	families, onCurve := map[string]bool{}, false
+	for i := range in.algorithms {
+		if s := &in.algorithms[i]; s.label && !s.closed {
+			labels = append(labels, s)
+			families[s.family] = true
+			onCurve = onCurve || (s.onCurve() && s.family != familyEC)
 		}
-		half := func(h namedHybrid) bool { return h.field != a.field && h.hasHalf(a) }
-		if a.alone && !a.certificate &&
-			((a.bare() && (slices.ContainsFunc(algorithms[i+1:], refines) || slices.ContainsFunc(out, refines))) ||
-				slices.ContainsFunc(hybrids, half)) {
+	}
+	if onCurve {
+		delete(families, familyEC)
+	}
+	if len(families) > 1 || in.safe {
+		for _, s := range labels {
+			s.doubt = append(s.doubt, FactIdentity)
+		}
+	}
+}
+
+// mergeLabel reports whether other fields say all that label i does.
+func (in *finding) mergeLabel(i int) bool {
+	s := &in.algorithms[i]
+	same, curves, others := in.beside(s)
+	if !s.bare() {
+		if len(same) != 1 || !same[0].label || same[0].closed {
+			return false
+		}
+		same[0].merge(s)
+		return true
+	}
+	if s.family == familyEC {
+		return len(same) > 0 || others
+	}
+	if s.onCurve() && !others { // else the curves may be the other algorithm's
+		for _, t := range curves {
+			t.family = s.family
+		}
+		same = append(same, curves...)
+	}
+	return len(same) > 0
+}
+
+// beside lists the algorithms of other fields that can be the one s labels: of
+// its family, and keys that only name a curve. others is set when a different
+// algorithm on curves is among them.
+func (in *finding) beside(s *statement) (same, curves []*statement, others bool) {
+	for j := range in.algorithms {
+		t := &in.algorithms[j]
+		if t.field == s.field || isOtherAsset(t.field) {
 			continue
 		}
-		out = append(out, *a)
+		switch {
+		case t.family == s.family, t.group && s.family == familyDH && !s.finite:
+			same = append(same, t)
+		case t.family == familyEC:
+			curves = append(curves, t)
+		default:
+			others = others || t.onCurve()
+		}
+	}
+	return same, curves, others
+}
+
+// isHalf reports a label that only names the classical half of a hybrid in
+// another field. An algorithm listed beside a hybrid is a fallback instead.
+func (in *finding) isHalf(s *statement) bool {
+	if s.field == nameField || len(s.groups)+len(s.named) > 0 {
+		return false
+	}
+	return slices.ContainsFunc(in.hybrids, func(h namedHybrid) bool {
+		if h.field == s.field || slices.ContainsFunc(s.curves, func(c string) bool { return c != h.family.Curve }) {
+			return false
+		}
+		signature, spelled := h.family.Name == "Composite-ML-DSA", false
+		for _, f := range familiesOf(algorithmReading{parts: partsNamed(h.spelling)}) {
+			signature = signature || (f.PQCStatus == Safe && strings.HasSuffix(f.Name, "DSA"))
+			spelled = spelled || f.Name == s.family
+		}
+		return spelled || s.family == familyEC || (s.family == familyECDH && !signature) ||
+			((s.family == familyECDSA || s.family == "EdDSA") && signature)
+	})
+}
+
+// open lists the algorithms the finding's other fields can state facts about.
+func (in *finding) open() []*statement {
+	var out []*statement
+	for i := range in.algorithms {
+		if !in.algorithms[i].closed {
+			out = append(out, &in.algorithms[i])
+		}
 	}
 	return out
 }
 
-// hasHalf reports whether a label can be the classical half of the hybrid.
-func (h *namedHybrid) hasHalf(a *datedAlgorithm) bool {
-	if len(a.groups) > 0 || (h.family.Curve != "" && slices.ContainsFunc(a.curves, func(c string) bool { return c != h.family.Curve })) {
-		return false
+// doubtAll marks every algorithm for a fact that fits none of them.
+func (in *finding) doubtAll(f Fact) {
+	for i := range in.algorithms {
+		in.algorithms[i].doubt = append(in.algorithms[i].doubt, f)
 	}
-	signature := h.family.Name == "Composite-ML-DSA"
-	var spelled []string
-	halves := familiesOf(algorithmReading{parts: partsOfName(h.spelling, false, mustClassical())})
-	for i := range halves {
-		switch f := &halves[i]; {
-		case f.PQCStatus == Vulnerable:
-			spelled = append(spelled, f.Name)
-		case f.PQCStatus == Safe && strings.HasSuffix(f.Name, "DSA"):
-			signature = true
+}
+
+// doubtIdentity marks the algorithms a stray curve contradicts: all but those
+// whose own curve is unknown, and their date inferred, already.
+func (in *finding) doubtIdentity() {
+	for i := range in.algorithms {
+		if s := &in.algorithms[i]; !s.onCurve() || len(s.curves) > 0 {
+			s.doubt = append(s.doubt, FactIdentity)
 		}
 	}
-	switch a.family {
-	case "EC":
-		return true
-	case "ECDSA", "EdDSA":
-		return signature
-	case familyECDH, "DH":
-		return !signature
-	}
-	// Only a composite can have an RSA half, and its name may not say so.
-	return slices.Contains(spelled, a.family) ||
-		(len(spelled) == 0 && h.family.Curve == "" && h.family.Name != "X-Wing" && a.family == familyRSA)
 }
 
 // oidPrefix is the URN or label before a dotted identifier.
@@ -341,268 +591,277 @@ func fieldCurves(metadata map[string]string) []string {
 	return distinct(out)
 }
 
-// attachCurves gives each algorithm the curves of the curve fields when it
-// spells none or when they contradict the curves the names spell. A label
-// with no curve has the other fields' too.
-func attachCurves(algorithms []datedAlgorithm, hybrids []namedHybrid, fields []string) {
-	var spelled, groups []string
-	for i := range algorithms {
-		if !algorithms[i].certificate {
-			spelled = append(spelled, algorithms[i].curves...)
-			groups = append(groups, algorithms[i].groups...)
-		}
+// attachCurves gives each curve, "" for an unknown one, to the algorithms it
+// can be about: none when a name already spells it, every one that can use it
+// or, when none can, every one it contradicts.
+func (in *finding) attachCurves(curves []string) {
+	all := slices.DeleteFunc(in.open(), func(s *statement) bool { return !s.onCurve() })
+	known := make([]string, 0, len(all)+len(in.hybrids))
+	bare := map[*statement]bool{}
+	for _, s := range all {
+		known = append(known, s.curves...)
+		bare[s] = len(s.curves)+len(s.groups) == 0
 	}
-	known := slices.Clone(spelled)
-	for i := range hybrids {
-		known = append(known, hybrids[i].family.Curve)
+	for i := range in.hybrids {
+		known = append(known, in.hybrids[i].family.Curve)
 	}
-	other := slices.DeleteFunc(slices.Clone(fields), func(c string) bool { return c != "" && slices.Contains(known, c) })
-	for i := range algorithms {
-		a := &algorithms[i]
-		if !a.takesFieldCurve() {
+	for _, curve := range curves {
+		if curve != "" && slices.Contains(known, curve) {
 			continue
 		}
-		switch {
-		case len(a.curves) > 0:
-			a.curves = slices.Concat(a.curves, other)
-		case a.alone && len(a.groups) == 0:
-			a.curves = slices.Concat(fields, spelled)
-			if a.family == "DH" || a.family == "MQV" {
-				a.groups = slices.Clone(groups)
+		claim := slices.DeleteFunc(slices.Clone(all), func(s *statement) bool { return !s.canUse(curve) })
+		if len(claim) == 0 {
+			claim = all
+		}
+		if len(claim) == 0 {
+			in.doubtIdentity()
+		}
+		for _, s := range claim {
+			s.curves = append(s.curves, curve)
+			if bare[s] && len(claim) > 1 {
+				s.curves = append(s.curves, "")
 			}
-		default:
-			a.curves = slices.Clone(fields)
 		}
-		a.curves = distinct(a.curves)
 	}
 }
 
-// takesFieldCurve reports whether the finding's curve fields can be about the
-// algorithm. Beside a cipher suite they state the key exchange's curve, not
-// the certificate's.
-func (a *datedAlgorithm) takesFieldCurve() bool {
-	return !a.certificate && (curveDated[a.family] || a.family == "DH") && (!a.suite || a.family == familyECDH)
-}
-
-// attachSizes gives each algorithm the sizes of the size fields. In a TLS
-// finding a small one is the cipher's.
-func attachSizes(algorithms []datedAlgorithm, metadata map[string]string, tls bool) {
-	var sizes []int
-	for _, key := range []string{"keyLength", "materialSize"} {
-		if n := positive(metadata[key]); n > 0 && (!tls || n > namedModulus) {
-			sizes = append(sizes, n)
-		}
-	}
-	for i := range algorithms {
-		if !algorithms[i].certificate {
-			algorithms[i].sizes = distinct(sizes)
-		}
-	}
-	addSizedCurves(algorithms)
-}
-
-// addSizedCurves adds the NIST curves of a size that none of the stated
-// curves has: P-384 with a 256-bit key may be P-256.
-func addSizedCurves(algorithms []datedAlgorithm) {
-	d := mustLoad()
-	var stated []int
-	for i := range algorithms {
-		for _, name := range algorithms[i].curves {
-			c, _ := d.curves.lookup(name)
-			stated = append(stated, c.Bits)
-		}
-	}
-	for i := range algorithms {
-		a := &algorithms[i]
-		if len(a.curves) == 0 || !curveDated[a.family] {
+// attachNamedSizes reads the sizes the entry's name spells.
+func (in *finding) attachNamedSizes(name string) {
+	for _, n := range numbersIn(name) {
+		if n == minModulus || !modulusSize(n) || in.states(n) { // 512 is a digest's
 			continue
 		}
-		for _, n := range a.sizes {
-			if slices.Contains(stated, n) {
-				continue
+		for i := range in.algorithms {
+			if s := &in.algorithms[i]; modulusFamilies[s.family] || s.family == familyMQV {
+				s.named = append(s.named, n)
+			} else {
+				s.doubt = append(s.doubt, FactKeyBits)
 			}
-			for j := range d.curves.rows {
-				if c := &d.curves.rows[j]; c.Bits == n && strings.HasPrefix(c.Name, "nist/") {
-					a.curves = append(a.curves, c.Name)
-				}
-			}
+		}
+	}
+}
+
+// states reports a size that a curve or a group the finding names has.
+func (in *finding) states(n int) bool {
+	has := func(curve string) bool { return curve != "" && curveHasSize(curveNamed(curve), n) }
+	for i := range in.algorithms {
+		s := &in.algorithms[i]
+		if slices.ContainsFunc(s.curves, has) || slices.Contains(groupBits(s.groups), n) {
+			return true
+		}
+	}
+	return slices.ContainsFunc(in.hybrids, func(h namedHybrid) bool { return has(h.family.Curve) })
+}
+
+func groupBits(groups []string) []int {
+	out := make([]int, 0, len(groups))
+	for _, name := range groups {
+		g, _ := ResolveDHGroup(name)
+		out = append(out, g.Bits)
+	}
+	return out
+}
+
+// attachSizes reads the size fields.
+func (in *finding) attachSizes(metadata map[string]string) {
+	for _, n := range distinct([]int{positive(metadata["keyLength"]), positive(metadata["materialSize"])}) {
+		in.attachSize(n)
+	}
+}
+
+// attachSize gives a size to the algorithms it can be about. One that a curve,
+// a group or a cipher of the finding has is theirs.
+func (in *finding) attachSize(n int) {
+	if n == 0 || in.states(n) {
+		return
+	}
+	all := in.open()
+	if spelled := slices.DeleteFunc(slices.Clone(all), func(s *statement) bool { return !slices.Contains(s.named, n) }); len(spelled) > 0 {
+		for _, s := range spelled {
+			s.sizes = append(s.sizes, n)
+		}
+		return
+	}
+	if slices.Contains(in.cipherBits, n) {
+		return
+	}
+	claim := slices.DeleteFunc(slices.Clone(all), func(s *statement) bool { return !s.canHaveSize(n) })
+	if len(claim) == 0 && len(all) == 1 && modulusFamilies[all[0].family] {
+		claim = all // an odd modulus
+	}
+	if len(claim) == 0 || (modulusFamilies[claim[0].family] && n < minModulus) {
+		in.doubtAll(FactKeyBits)
+	}
+	for _, s := range claim {
+		s.sizes = append(s.sizes, n)
+		if len(claim) > 1 {
+			s.sizes = append(s.sizes, 0)
 		}
 	}
 }
 
 var (
+	dottedID    = regexp.MustCompile(`\d\.\d+\.\d`)
+	sizeNumber  = regexp.MustCompile(`\d+`)
 	pkcs1Scheme = regexp.MustCompile(`(?i)pkcs[#_\-\s]*1(?:\D|$)|rsa1[_.\-]5`)
-	otherScheme = regexp.MustCompile(`(?i)oaep|pss`)
+	otherScheme = regexp.MustCompile(`(?i)oaep|pss|pkcs[#_\-\s]*1[_\-\s]*v2`)
 	encryptUse  = regexp.MustCompile(`(?i)encrypt|decrypt|encaps|decaps|wrap|transport|encipher|decipher`)
-	digestName  = regexp.MustCompile(`(?i)sha|md[245]|ripemd`)
 	signUse     = regexp.MustCompile(`(?i)sign|verif`)
+	encryptName = regexp.MustCompile(`(?i)rsaes|rsa1[_.\-]5`)
+	// PKCS #1 v1.5 takes a digest to sign and none to encrypt.
+	signName = regexp.MustCompile(`(?i)rsassa|sha|md[245]|ripemd`)
 )
 
-// schemesOf reads the scheme an RSA name spells, and the use when the name has
-// it: PKCS #1 v1.5 takes a digest to sign and none to encrypt. It is nil when
-// the name spells no scheme.
-func schemesOf(name string) []rsaScheme {
-	token := normalize(name)
-	switch {
-	case otherScheme.MatchString(name):
-		return []rsaScheme{""}
-	case !pkcs1Scheme.MatchString(name):
+// numbersIn lists the numbers of a name, none for an object identifier.
+func numbersIn(name string) []int {
+	if dottedID.MatchString(name) {
 		return nil
-	case strings.Contains(token, "RSASSA") || digestName.MatchString(name):
-		return []rsaScheme{""}
-	case strings.Contains(token, "RSAES") || strings.Contains(token, "RSA15"):
-		return []rsaScheme{schemePKCS1Encryption}
 	}
-	return []rsaScheme{schemePKCS1}
-}
-
-// attachSchemes reads the padding field for the RSA names that spell no
-// scheme, and the use of PKCS #1 v1.5 from the operation and the primitive.
-func attachSchemes(algorithms []datedAlgorithm, metadata map[string]string) {
-	padding := slices.Concat(schemesOf(metadata["algorithmPadding"]), schemesOf(metadata["padding"]))
-	uses := pkcs1Uses(metadata)
-	for i := range algorithms {
-		a := &algorithms[i]
-		if a.family != familyRSA || a.certificate {
-			continue
-		}
-		if len(a.schemes) == 0 {
-			a.schemes = padding
-		}
-		var schemes []rsaScheme
-		for _, s := range a.schemes {
-			if s == schemePKCS1 {
-				schemes = append(schemes, uses...)
-			} else {
-				schemes = append(schemes, s)
-			}
-		}
-		a.schemes = distinct(schemes)
-	}
-}
-
-// pkcs1Uses gives what PKCS #1 v1.5 is in a finding: encryption, a signature
-// (any other scheme to NIST's dates), both, or unknown. The primitive "pke"
-// says nothing: producers write it on every RSA finding.
-func pkcs1Uses(metadata map[string]string) []rsaScheme {
-	operation := metadata["operation"]
-	primitive := strings.ToLower(strings.TrimSpace(metadata["algorithmPrimitive"]))
-	var uses []rsaScheme
-	if encryptUse.MatchString(operation) || primitive == "kem" || primitive == "key-wrap" {
-		uses = append(uses, schemePKCS1Encryption)
-	}
-	if signUse.MatchString(operation) || primitive == "signature" {
-		uses = append(uses, "")
-	}
-	if len(uses) == 0 {
-		uses = append(uses, schemePKCS1)
-	}
-	return uses
-}
-
-// candidates lists the assets the algorithm can be, one per value its facts
-// can have, and the fact that is missing when they do not share one schedule.
-func (a *datedAlgorithm) candidates() (out []Asset, missing Fact) {
-	f, _, _ := Resolve(a.family)
-	out, missing = a.onCurves(f), FactCurve
-	curves := len(out) > 0
-	groupBits := make([]int, 0, len(a.groups))
-	for _, name := range a.groups {
-		g, _ := ResolveDHGroup(name)
-		groupBits = append(groupBits, g.Bits)
-		out = append(out, Asset{Family: f, DHGroup: g, KeyBits: g.Bits})
-	}
-	if !curves {
-		missing = FactKeyBits
-		if len(a.groups) > 0 {
-			missing = FactDHGroup
-		}
-	}
-	if !curves || a.ffOnly {
-		for _, n := range slices.Concat(a.sizes, a.named) {
-			if !slices.Contains(groupBits, n) && (!a.ecOnly || n <= namedModulus) {
-				out = append(out, Asset{Family: f, KeyBits: n})
-			}
-		}
-	}
-	if len(out) == 0 || (a.ffOnly && len(a.groups)+len(a.sizes)+len(a.named) == 0) {
-		out = append(out, Asset{Family: f})
-	}
-	return out, missing
-}
-
-// onCurves lists the algorithm on each curve it can be on.
-func (a *datedAlgorithm) onCurves(f Family) []Asset {
-	if f.Name == "DH" {
-		f, _, _ = Resolve(familyECDH)
-	}
-	var out []Asset
-	for _, name := range a.curves {
-		if f.Kind == KindSignature && (name == "other/Curve25519" || name == "other/Curve448") {
-			continue // they sign nothing, so they are another algorithm's
-		}
-		c, _ := mustLoad().curves.lookup(name)
-		one := Asset{Family: f, Curve: c}
-		if name == "" && len(a.sizes) == 1 {
-			one.KeyBits = a.sizes[0]
-		}
-		out = append(out, one)
+	numbers := sizeNumber.FindAllString(name, -1)
+	out := make([]int, 0, len(numbers))
+	for _, number := range numbers {
+		out = append(out, positive(number))
 	}
 	return out
 }
 
-// soonest dates one algorithm: the schedule all its candidates share, or the
-// soonest of theirs, inferred.
-func (p *profile) soonest(a *datedAlgorithm) (schedule, bool) {
-	assets, missing := a.candidates()
-	best, found, differ := p.soonestOf(assets)
-	if found && differ {
-		best.infer(missing)
+// evidenceIn reads what an RSA name or padding says of its scheme and use.
+func evidenceIn(name string) rsaEvidence {
+	other := otherScheme.MatchString(name)
+	return rsaEvidence{
+		pkcs1: !other && pkcs1Scheme.MatchString(name), other: other,
+		encrypts: encryptName.MatchString(name), signs: signName.MatchString(name),
 	}
-	if found && len(a.sizes) == 0 && len(a.named) > 0 {
-		best.infer(FactKeyBits) // only the name gives the size
-	}
-	if len(a.schemes) == 0 {
-		return best, found
-	}
-	var schemed []Asset
-	for _, s := range a.schemes {
-		for i := range assets {
-			schemed = append(schemed, assets[i])
-			schemed[len(schemed)-1].scheme = s
-		}
-	}
-	s, ok, _ := p.soonestOf(schemed)
-	switch {
-	case !ok || s.Outcome != Disallowed || s.sameDates(&best):
-		// The scheme changes no date, but an unknown use is still missing.
-		if found && slices.Contains(s.Missing, FactOperation) {
-			best.infer(FactOperation)
-		}
-		return best, found
-	case len(a.schemes) > 1:
-		s.infer(FactOperation)
-	}
-	return s, true
 }
 
-// soonestOf gives the soonest schedule of several assets; differ is set when
-// they do not share one.
-func (p *profile) soonestOf(assets []Asset) (best schedule, found, differ bool) {
-	for i := range assets {
-		s, ok := p.schedule(&assets[i])
-		if !ok && curveDated[assets[i].Family.Name] {
-			// NIST dates the curve for another use: an EC key's.
-			key := assets[i]
-			key.Family, _, _ = Resolve("EC")
-			s, ok = p.schedule(&key)
+// attachPadding gives the padding fields to the RSA algorithms and reads the
+// use of PKCS #1 v1.5 from the operation and the primitive. The primitive
+// "pke" says nothing: producers write it on every RSA finding.
+func (in *finding) attachPadding(metadata map[string]string) {
+	all := in.open()
+	rsa := slices.DeleteFunc(slices.Clone(all), func(s *statement) bool { return s.family != familyRSA })
+	padding := evidenceIn(metadata["algorithmPadding"]).or(evidenceIn(metadata["padding"]))
+	if padding.pkcs1 && len(rsa) > 1 {
+		padding.other = true // it is the padding of one of them
+	}
+	operation, primitive := metadata["operation"], strings.ToLower(strings.TrimSpace(metadata["algorithmPrimitive"]))
+	use := rsaEvidence{
+		encrypts: encryptUse.MatchString(operation) || primitive == "kem" || primitive == "key-wrap",
+		signs:    signUse.MatchString(operation) || primitive == "signature",
+	}
+	shared := (use.encrypts || use.signs) && (len(all) > 1 || len(in.cipherBits) > 0)
+	for _, s := range rsa {
+		use.useUnsure = shared && !s.rsa.encrypts && !s.rsa.signs
+		s.rsa = s.rsa.or(padding).or(use)
+	}
+}
+
+// candidates lists the assets the algorithm can be, one for each value its
+// facts can have, and what is unknown when they are several.
+func (s *statement) candidates(p *profile) (out []Asset, doubt []Fact) {
+	f, _, _ := Resolve(s.family)
+	doubt = slices.Clone(s.doubt)
+	known := finding{algorithms: []statement{{groups: s.groups}}}
+	unknownCurve := false
+	for _, name := range distinct(s.curves) {
+		if name == "" || !s.canUse(name) {
+			unknownCurve = true
+			continue
 		}
-		differ = differ || (i > 0 && (ok != found || (ok && !s.sameDates(&best))))
-		if ok && (!found || s.sooner(&best)) {
-			best, found = s, true
+		known.algorithms[0].curves = append(known.algorithms[0].curves, name)
+		out = append(out, Asset{Family: f, Curve: curveNamed(name)})
+	}
+	for _, name := range distinct(s.groups) {
+		g, _ := ResolveDHGroup(name)
+		out = append(out, Asset{Family: f, DHGroup: g, KeyBits: g.Bits})
+	}
+	stated := len(out)
+	sizes, stray := s.otherSizes(p, &known, stated > 0)
+	for _, n := range sizes {
+		out = append(out, Asset{Family: f, KeyBits: n})
+	}
+	if stray {
+		doubt = append(doubt, FactKeyBits)
+	}
+	sized := len(out) > stated
+	if len(out) == 0 || (unknownCurve && !sized) {
+		out = append(out, Asset{Family: f})
+	}
+	if len(s.named) > 0 && len(s.sizes) == 0 {
+		doubt = append(doubt, FactKeyBits) // only the name gives the size
+	}
+	if unknownCurve || len(out) > 1 {
+		doubt = append(doubt, s.disputed())
+	}
+	return out, doubt
+}
+
+// otherSizes lists the sizes of the algorithm that its curves and groups do not
+// have. stray is set for one no other curve or group has either, which dates
+// nothing.
+func (s *statement) otherSizes(p *profile, known *finding, stated bool) (sizes []int, stray bool) {
+	f, _, _ := Resolve(s.family)
+	for _, n := range distinct(slices.Concat(s.sizes, s.named)) {
+		switch {
+		case known.states(n), n == 0 && len(s.curves)+len(s.groups) > 0:
+		case stated && !p.hasSize(&Asset{Family: f, KeyBits: n}):
+			stray = true
+		default:
+			sizes = append(sizes, n)
 		}
 	}
-	return best, found, differ
+	return sizes, stray
+}
+
+// disputed is the fact that several candidates of the algorithm differ in.
+func (s *statement) disputed() Fact {
+	switch {
+	case len(s.curves) > 0:
+		return FactCurve
+	case len(s.groups) > 0:
+		return FactDHGroup
+	}
+	return FactKeyBits
+}
+
+// soonest dates one algorithm: by its facts when they are certain, or by the
+// soonest schedule they support, inferred.
+func (p *profile) soonest(s *statement) (best schedule, found bool) {
+	assets, doubt := s.candidates(p)
+	schemes := []rsaScheme{""}
+	if s.family == familyRSA {
+		schemes = s.rsa.schemes()
+	}
+	if len(schemes) > 1 {
+		doubt = append(doubt, FactOperation)
+	}
+	for _, scheme := range schemes {
+		sized := assets
+		plain := Asset{Family: assets[0].Family, scheme: scheme}
+		if d, ok := p.schedule(&plain); ok && !d.inferred {
+			sized = []Asset{plain} // disallowed whatever its size
+			if len(schemes) == 1 {
+				doubt = slices.DeleteFunc(doubt, func(f Fact) bool { return f == FactKeyBits })
+			}
+		}
+		for i := range sized {
+			one := sized[i]
+			one.scheme = scheme
+			if d, ok := p.schedule(&one); ok && (!found || d.sooner(&best)) {
+				best, found = d, true
+			}
+		}
+	}
+	for _, f := range doubt {
+		best.infer(f) // on no schedule it changes nothing
+	}
+	return best, found
+}
+
+// hasSize reports whether a curve or a modulus NIST dates has the size.
+func (p *profile) hasSize(a *Asset) bool {
+	_, ok := p.earliest(a, true)
+	return ok
 }
 
 // infer marks a schedule as the earliest that could apply for want of a fact.
@@ -610,6 +869,7 @@ func (s *schedule) infer(missing Fact) {
 	s.inferred = true
 	if !slices.Contains(s.Missing, missing) {
 		s.Missing = append(slices.Clone(s.Missing), missing)
+		slices.Sort(s.Missing)
 	}
 }
 

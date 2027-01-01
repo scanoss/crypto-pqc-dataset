@@ -23,8 +23,9 @@ type AssetDeadline struct {
 	// (already, with no year at all). It is empty on a source that sets only a
 	// year to migrate by, as CNSA 2.0.
 	Status Outcome
-	// Inferred is set when the asset does not state the facts in Missing, so
-	// this is the earliest schedule that could apply, not the asset's own.
+	// Inferred is set when the asset does not state the facts in Missing, or
+	// states them for no one algorithm, so this is the earliest schedule that
+	// could apply, not the asset's own.
 	Inferred bool
 	Missing  []Fact
 	// URL is the page of the source, when the dataset has one.
@@ -51,9 +52,9 @@ const nistTransitionsID = "nist-transitions"
 // key size. Verifying and recomputing keys for data already protected stay
 // allowed as legacy use.
 //
-// An asset that does not state the fact that decides, or whose metadata states
-// several that disagree, gets the earliest schedule it supports, with Inferred
-// set; that is never "already disallowed" only because the key could be a weak
+// An asset that does not state the fact that decides, or states one that
+// disagrees with another or that its algorithm cannot have, gets the earliest
+// schedule the algorithm can have, with Inferred set; that is never "already disallowed" only because the key could be a weak
 // one. An asset that holds several algorithms (see Asset.Parts) gets the
 // soonest of theirs.
 //
@@ -105,11 +106,14 @@ type schedule struct {
 }
 
 // sooner orders schedules, a stated one before the same one inferred. Of two
-// disallowed after the same day, one deprecated already comes first.
+// disallowed after the same day, one deprecated already comes first. Any other
+// tie goes by what the schedule says, so the order of a list never matters.
 func (s *schedule) sooner(t *schedule) bool {
 	switch {
+	case s.sameDates(t) && s.inferred != t.inferred:
+		return t.inferred
 	case s.sameDates(t):
-		return t.inferred && !s.inferred
+		return cmp.Or(cmp.Compare(s.Clause, t.Clause), slices.Compare(s.Missing, t.Missing)) < 0
 	case s.Outcome == Deprecated && t.Outcome == Deprecated && s.DisallowedAfter.Equal(t.DisallowedAfter):
 		return s.DeprecatedAfter.IsZero() || (!t.DeprecatedAfter.IsZero() && s.DeprecatedAfter.Before(t.DeprecatedAfter))
 	}
@@ -154,14 +158,15 @@ func (p *profile) dateOf(a *Asset) (best schedule, found bool) {
 			best, found = s, true
 		}
 	}
-	if a.dates != nil && a.dates.facts == factsNow(a) {
+	if a.dates != nil && slices.Equal(a.dates.facts, factsNow(a)) {
 		for i := range a.dates.algorithms {
 			add(p.soonest(&a.dates.algorithms[i]))
 		}
 		return best, found
 	}
 	if a.Family.PQCStatus == Vulnerable {
-		add(p.schedule(a))
+		s := statementOfAsset(a)
+		add(p.soonest(&s))
 	}
 	for i := range a.Parts {
 		add(p.dateOf(&a.Parts[i]))

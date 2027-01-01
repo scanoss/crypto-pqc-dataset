@@ -104,7 +104,7 @@ if ok {
 | ECDSA, ECDH, ECMQV or EC on P-224, P-256, K-233, K-283, B-233, B-283; Ed25519 | `deprecated` | 0 | 2027 | |
 | The same on K-409, K-571, B-409, B-571 | `deprecated` | 0 | 2032 | |
 | The same on P-384, P-521; Ed448; RSA of 2048 bits or more; DH and MQV on a safe-prime group of 2048 bits or more | `approved` | 2028 | 2032 | |
-| The same on P-192, K-163, B-163; RSA and DH under 2048 bits; DH with FIPS 186-type parameters (IKE groups 22 to 24); DSA; RSA PKCS #1 v1.5 encryption | `disallowed` | 0 | 0 | |
+| The same on P-192, K-163, B-163; RSA and DH under 2048 bits; DH with FIPS 186-type parameters (IKE groups 22 to 24); DSA; RSA PKCS #1 v1.5 encryption, as in the static RSA suites of TLS | `disallowed` | 0 | 0 | |
 | ECDSA, ECDH, ECMQV, EC or EdDSA, curve unknown | `deprecated` | 0 | 2027 | yes |
 | RSA or DH, size unknown; DH of 2048 bits or more on an unknown group | `approved` | 2028 | 2032 | yes |
 | X25519, X448, secp256k1, Brainpool, any other algorithm or curve NIST's page does not name | no NIST date | | | |
@@ -113,20 +113,27 @@ if ok {
   allowed through December 31, 2027.
 - **Status** is what NIST says until the first of those years passes. `deprecated` with no
   `DeprecatedAfter`, and `disallowed` with no year, are in force already: NIST does not say since when.
-- **Inferred** is set when the finding does not state the fact that decides, listed in `Missing`. The
-  dates are then the earliest that could apply, and never "already disallowed" only because the key
-  could be a weak one. The size of an EC key narrows its unknown curve: one of 384 bits is not on
-  P-256. Say that the date is inferred wherever it is shown.
-- **Fields that disagree** give the earliest date any of them supports, as inferred: IKE group 19 with
-  `ellipticCurve: P-384`, or a P-384 key of 256 bits, is dated as P-256. A size that only the name
-  gives is inferred too, so `RSA-1024` with no size field is `disallowed` and inferred; up to 512 the
-  number is a digest (`RSA-OAEP-256`) and no size.
+- **Inferred** is false only when every fact behind the date belongs to the algorithm it dates. It
+  is set when the finding does not state the fact that decides, or states one that fits several of
+  its algorithms or none; `Missing` lists what is unknown, with `identity` for a curve or a label of
+  some other algorithm. The dates are then the earliest the algorithm could have, and never "already
+  disallowed" only because the key could be a weak one. The size of an EC key narrows its unknown
+  curve: one of 384 bits is not on P-256. Say that the date is inferred wherever it is shown.
+- **Fields that disagree** give the earliest date any of them supports, as inferred: IKE group 19
+  with `ellipticCurve: P-384`, or a P-384 key of 256 bits, is dated as P-256. They never change the
+  algorithm: EdDSA with `ellipticCurve: P-384` is EdDSA on an unknown curve. A size that only the
+  name gives is inferred too, so `RSA-1024` with no size field is `disallowed` and inferred; up to
+  512 the number is a digest (`RSA-OAEP-256`) and no size.
 - **Curves** are also read from their object identifiers (`1.3.132.0.34`) and from the IKE group
   numbers. A placeholder such as `unknown` in a curve field is no curve and hides none.
 - **PKCS #1 v1.5** is read from the algorithm name, `algorithmPadding` or `padding`, and its use from
   the name (`RSAES`, `RSASSA`, a digest), `operation` or `algorithmPrimitive`. Encryption and key
   transport are `disallowed` already and signatures have the RSA dates. When nothing states the use,
   the RSA dates are inferred, with `operation` in `Missing`; the primitive `pke` does not state it.
+- **Static RSA suites of TLS** (`TLS_RSA_WITH_*`, `TLS_RSA_PSK_WITH_*`, `AES128-SHA`) are `disallowed`
+  already, whatever the key size: their key transport is RSAES-PKCS1-v1_5 by
+  [RFC 5246, Section 7.4.7.1](https://www.rfc-editor.org/rfc/rfc5246#section-7.4.7.1). RSA that only
+  authenticates (`ECDHE_RSA`, `DHE_RSA`) is a signature and has the RSA dates.
 - **No date** (`false`) is a known answer: NIST's page does not name the algorithm or the curve. An
   unknown curve or size gives an inferred date instead. CNSA 2.0 still dates X25519 and X448.
 - **New use only.** The dates are for signing and for starting a key establishment. Verifying
@@ -140,9 +147,8 @@ if ok {
 `DeadlinesOf(asset)` adds the other sources' dates (CNSA 2.0) and leaves out the superseded IR 8547
 ones; its first entry's `EarliestYear()` is the finding's next date.
 
-NIST also disallows what this API does not tell apart: ANS X9.31 signatures (read as RSA), key
-agreement that does not conform to SP 800-56A, and the PKCS #1 v1.5 key transport of a static RSA TLS
-suite (`TLS_RSA_WITH_*`), which has the RSA dates because its name does not state the scheme.
+NIST also disallows what this API does not tell apart: ANS X9.31 signatures (read as RSA) and key
+agreement that does not conform to SP 800-56A.
 
 ## How classification works
 

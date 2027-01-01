@@ -3,13 +3,15 @@
 - NIST's December 2026 transition dates, by curve and key size
   (<https://csrc.nist.gov/projects/crypto-transitions/timelines>). `NISTDeadline(asset)` gives the
   dates of one finding: P-256 and Ed25519 are deprecated already and disallowed after 2027; P-384,
-  P-521, Ed448, RSA and safe-prime DH and MQV from 2048 bits are deprecated after 2028 and disallowed
-  after 2032. When a fact is unknown or the fields disagree it gives the earliest dates they support,
-  with `Inferred` set. X25519, X448, secp256k1 and Brainpool get no NIST date, since the page does not
-  name them, and a hybrid gets none either.
+  P-521, Ed448, RSA and safe-prime DH and MQV from 2048 bits are deprecated after 2028 and
+  disallowed after 2032. When a fact is unknown, fits several algorithms or contradicts the one
+  stated, it gives the earliest dates that algorithm can have, with `Inferred` set and the unknown
+  facts in `Missing`. X25519, X448, secp256k1 and Brainpool get no NIST date, since the page does
+  not name them, and a hybrid gets none either.
 - RSA PKCS #1 v1.5 encryption is already disallowed, when the metadata states the scheme and that it
-  encrypts or transports a key. PKCS #1 v1.5 of unknown use keeps the RSA dates, with `operation` in
-  `Missing`; signatures keep the RSA dates.
+  encrypts or transports a key. So are the static RSA suites of TLS (`TLS_RSA_WITH_*`,
+  `AES128-SHA`), whatever the key size (RFC 5246, Section 7.4.7.1). PKCS #1 v1.5 of unknown use
+  keeps the RSA dates, with `operation` in `Missing`; signatures keep the RSA dates.
 - `DeadlinesOf(asset)` lists every source's current dates for a finding, the soonest first, without the
   superseded NIST IR 8547 ones, and `AssetDeadline.EarliestYear` gives an entry's first year.
 - The `nist-transitions` profile, which holds those dates. `Assess` returns one more verdict for the
