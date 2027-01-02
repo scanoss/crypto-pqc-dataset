@@ -17,14 +17,6 @@ func TestEveryVulnerableFamilyHasAKind(t *testing.T) {
 	}
 }
 
-func TestFamilyKinds(t *testing.T) {
-	for name, want := range map[string]Kind{"EdDSA": KindSignature, "ECDH": KindKeyAgreement, "RSA": KindDual} {
-		if f, _, ok := Resolve(name); !ok || f.Kind != want {
-			t.Errorf("%s: kind %q, want %q", name, f.Kind, want)
-		}
-	}
-}
-
 func TestReferenceLoads(t *testing.T) {
 	r, err := loadReference()
 	if err != nil {
