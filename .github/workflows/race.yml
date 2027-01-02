@@ -25,3 +25,14 @@ jobs:
 
       - name: Test
         run: go test -race -count=1 ./...
+
+  report:
+    needs: race
+    if: failure()
+    permissions:
+      issues: write
+    uses: ./.github/workflows/report-failure.yml
+    with:
+      id: race
+      title: The nightly run under the race detector fails
+      body: "`go test -race ./...` failed on the main branch: a race, a failing test, or a step before it."
