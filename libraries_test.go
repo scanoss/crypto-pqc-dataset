@@ -7,10 +7,13 @@ import (
 	"bufio"
 	"fmt"
 	"os"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
 	"time"
+
+	"go.yaml.in/yaml/v3"
 )
 
 // staleAfter is how long a planned or none entry stays valid before it is researched again.
@@ -95,20 +98,97 @@ func TestLibrariesCoverage(t *testing.T) {
 	}
 }
 
-// A planned or none entry is researched again after three months.
+// staleEnv turns TestLibrariesNotStale on: "all" checks every entry, and the path of an earlier
+// libraries.yaml only the entries that differ from it.
+const staleEnv = "PQCDATASET_STALE"
+
+// A planned or none entry is researched again after three months. Entries age without a commit, so
+// a plain test run leaves this out: a scheduled run checks every entry, and a pull request the ones
+// it changes.
 func TestLibrariesNotStale(t *testing.T) {
-	for _, e := range DefaultLibraries().Entries() {
+	var base map[string]Library
+	switch against := os.Getenv(staleEnv); against {
+	case "":
+		t.Skipf("%s is not set", staleEnv)
+	case "all":
+	default:
+		base = readLibraries(t, against)
+	}
+	entries := DefaultLibraries().Entries()
+	problems := staleLibraries(entries, base, time.Now())
+	for _, problem := range problems {
+		t.Error(problem)
+	}
+	t.Logf("stale entries: %d of %d", len(problems), len(entries)) // read by library-age.sh
+}
+
+// readLibraries reads the entries of an earlier libraries.yaml by id. It does not validate them: a
+// change may tighten the format.
+func readLibraries(t *testing.T, path string) map[string]Library {
+	t.Helper()
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var entries []Library
+	if err := yaml.Unmarshal(data, &entries); err != nil {
+		t.Fatal(err)
+	}
+	if len(entries) == 0 {
+		t.Fatalf("%s holds no entries", path)
+	}
+	byID := map[string]Library{}
+	for i := range entries {
+		byID[entries[i].Library] = entries[i]
+	}
+	return byID
+}
+
+// staleLibraries says which planned or none entries were checked longer ago than staleAfter; with a
+// base, only among the entries that are new or differ from it.
+func staleLibraries(entries []Library, base map[string]Library, now time.Time) []string {
+	var problems []string
+	for i := range entries {
+		e := &entries[i]
 		if e.KEM.Status != SupportPlanned && e.KEM.Status != SupportNone &&
 			e.Signature.Status != SupportPlanned && e.Signature.Status != SupportNone {
 			continue
 		}
-		checked, err := time.Parse(time.DateOnly, e.CheckedAt)
-		if err != nil {
-			t.Errorf("%s: checked_at %q", e.Library, e.CheckedAt)
+		if before, ok := base[e.Library]; ok && reflect.DeepEqual(*e, before) {
 			continue
 		}
-		if time.Since(checked) > staleAfter {
-			t.Errorf("%s: checked %s, older than three months", e.Library, e.CheckedAt)
+		checked, err := time.Parse(time.DateOnly, e.CheckedAt)
+		switch {
+		case err != nil:
+			problems = append(problems, fmt.Sprintf("%s: checked_at %q", e.Library, e.CheckedAt))
+		case now.Sub(checked) > staleAfter:
+			problems = append(problems, fmt.Sprintf("%s: checked %s, older than three months", e.Library, e.CheckedAt))
+		}
+	}
+	return problems
+}
+
+func TestStaleLibraries(t *testing.T) {
+	none := func(id, checked, note string) Library {
+		return Library{Library: id, KEM: Support{Status: SupportNone, Note: note}, Signature: Support{Status: SupportNotApplicable}, CheckedAt: checked}
+	}
+	available := Library{Library: "a/available", KEM: Support{Status: SupportAvailable}, Signature: Support{Status: SupportNotApplicable}, CheckedAt: "2020-01-01"}
+	entries := []Library{none("a/old", "2026-11-11", ""), none("a/new", "2027-02-01", ""), none("a/undated", "", ""), available}
+	limit := time.Date(2027, 2, 9, 0, 0, 0, 0, time.UTC)
+	old, undated := "a/old: checked 2026-11-11, older than three months", `a/undated: checked_at ""`
+	for name, tc := range map[string]struct {
+		base map[string]Library
+		now  time.Time
+		want []string
+	}{
+		"ninety days":             {nil, limit, []string{undated}},
+		"a moment more":           {nil, limit.Add(1), []string{old, undated}},
+		"unchanged":               {map[string]Library{"a/old": entries[0], "a/undated": entries[2]}, limit.Add(1), nil},
+		"changed, date untouched": {map[string]Library{"a/old": none("a/old", "2026-11-11", "before"), "a/undated": entries[2]}, limit.Add(1), []string{old}},
+		"added":                   {map[string]Library{"a/undated": entries[2]}, limit.Add(1), []string{old}},
+	} {
+		if got := staleLibraries(entries, tc.base, tc.now); !slices.Equal(got, tc.want) {
+			t.Errorf("%s: %q; want %q", name, got, tc.want)
 		}
 	}
 }

@@ -669,7 +669,13 @@ Tests keep it complete and current:
 - `testdata/crypto-rules-libraries.txt` lists the rule set's libraries: id and purls.
 - Every library in that list has an entry, or is listed in `testdata/libraries-pending.txt`, and
   every entry's purls match the list.
-- A `planned` or `none` entry checked more than three months ago fails, so it is researched again.
+- A `planned` or `none` entry checked more than three months ago fails a weekly run, which opens an
+  issue, so it is researched again. A pull request fails only for the entries it changes:
+
+  ```sh
+  git show origin/main:libraries.yaml > /tmp/libraries-base.yaml
+  PQCDATASET_STALE=/tmp/libraries-base.yaml go test -count=1 -run '^TestLibrariesNotStale$' .
+  ```
 
 ### Sources
 
@@ -712,7 +718,8 @@ The dataset version in `dataset.yaml`, returned by `Version()`, is always the mo
    entries under a new `## [X.Y.Z] - YYYY-MM-DD` heading. Update the links at the bottom:
    `[Unreleased]` compares `vX.Y.Z...HEAD`, and a new `[X.Y.Z]` line points to the release tag.
 2. After merge, tag `vX.Y.Z` on `main`. The release workflow checks that the tag, the dataset version
-   and the changelog agree, runs the tests and publishes a GitHub Release.
+   and the changelog agree, runs the tests and publishes a GitHub Release. Stale library entries do
+   not stop it: the summary of the run says how many there are.
 
 ## License
 
