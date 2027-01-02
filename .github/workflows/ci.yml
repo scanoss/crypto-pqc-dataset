@@ -17,6 +17,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: 2 # the merge commit and the base it is compared with below
 
       - name: Set up Go
         uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
@@ -24,10 +25,25 @@ jobs:
           go-version-file: go.mod
 
       - name: Test
-        run: go test -race ./...
+        run: go test ./...
+
+      # A process of its own: a value the suite has already loaded would hide the race in its load.
+      # race.yml runs the whole suite under the detector every night.
+      - name: Concurrent use under the race detector
+        run: >-
+          .github/scripts/require-tests.sh
+          "TestConcurrentColdStart TestConcurrentClassification TestConcurrentEntryPointsAreAllListed"
+          go test -race -count=1 -v -run '^TestConcurrent' .
 
       - name: go vet
         run: go vet ./...
+
+      - name: Changed library entries are current
+        if: github.event_name == 'pull_request'
+        run: |
+          git show HEAD^1:libraries.yaml > "$RUNNER_TEMP/libraries-base.yaml"
+          PQCDATASET_STALE="$RUNNER_TEMP/libraries-base.yaml" .github/scripts/require-tests.sh TestLibrariesNotStale \
+            go test -count=1 -v -run '^TestLibrariesNotStale$' .
 
       - name: golangci-lint
         uses: golangci/golangci-lint-action@ba0d7d2ec06a0ea1cb5fa41b2e4a3ab91d21278a # v9.3.0

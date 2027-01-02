@@ -396,13 +396,6 @@ func TestTLSClassicalReadsEveryCipherListEntry(t *testing.T) {
 	})
 }
 
-func TestFFDHEGroupIsAKeyExchange(t *testing.T) {
-	f, ok := Classify(map[string]string{"assetType": "algorithm", "algorithmPrimitive": "key-agree", "algorithmName": "ffdhe2048"})
-	if !ok || f.PQCStatus != Vulnerable {
-		t.Errorf("ffdhe2048 = %s %v", f.Name, f.PQCStatus)
-	}
-}
-
 // A protocol version stands for the finding only when it names no algorithm: an unknown or
 // unsplit name beside it stays unassessed, and a group beside it decides.
 func TestProtocolVersionBesideAName(t *testing.T) {
@@ -542,7 +535,7 @@ func TestSwitchedOffEntriesInANameList(t *testing.T) {
 	}
 }
 
-// The key-agreement fallback resolves only the ffdhe groups.
+// The key-agreement fallback resolves only the ffdhe groups, with and without an assetType.
 func TestKeyAgreementFallbackIsFFDHEOnly(t *testing.T) {
 	for _, name := range []string{"brainpoolP256r1tls13", "curveSM2", "curveSM2MLKEM768"} {
 		if f, ok := Classify(md("assetType", "algorithm", "algorithmPrimitive", "key-agree", "algorithmName", name)); ok {
@@ -550,8 +543,14 @@ func TestKeyAgreementFallbackIsFFDHEOnly(t *testing.T) {
 		}
 	}
 	for _, name := range []string{"ffdhe2048", "ffdhe3072", "ffdhe4096", "ffdhe6144", "ffdhe8192"} {
-		if f, ok := Classify(md("algorithmPrimitive", "key-agree", "algorithmName", name)); !ok || f.Name != "DH" {
-			t.Errorf("%s: %s %v; want DH", name, f.Name, ok)
+		for _, assetType := range []string{"", "algorithm"} {
+			m := md("algorithmPrimitive", "key-agree", "algorithmName", name)
+			if assetType != "" {
+				m["assetType"] = assetType
+			}
+			if f, ok := Classify(m); !ok || f.Name != "DH" || f.PQCStatus != Vulnerable {
+				t.Errorf("%s, assetType %q: %s %s %v; want DH vulnerable", name, assetType, f.Name, f.PQCStatus, ok)
+			}
 		}
 	}
 }

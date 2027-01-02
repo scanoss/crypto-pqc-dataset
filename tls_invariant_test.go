@@ -5,7 +5,6 @@ package pqcdataset
 
 import (
 	"cmp"
-	"fmt"
 	"maps"
 	"slices"
 	"strings"
@@ -72,10 +71,16 @@ type tlsVerdict struct {
 }
 
 func tlsVerdictOf(m map[string]string) tlsVerdict {
-	v := tlsVerdict{pqc: Unassessed, classical: ClassicalUnassessed}
+	pqc := Unassessed
 	if f, ok := Classify(m); ok {
-		v.pqc = f.PQCStatus
+		pqc = f.PQCStatus
 	}
+	return tlsVerdictBeside(m, pqc)
+}
+
+// tlsVerdictBeside is tlsVerdictOf for a finding Classify has already read.
+func tlsVerdictBeside(m map[string]string, pqc Status) tlsVerdict {
+	v := tlsVerdict{pqc: pqc, classical: ClassicalUnassessed}
 	if c, ok := ClassifyClassical(m); ok {
 		v.classical = c.Status
 		v.identity = slices.Contains(c.Missing, FactIdentity)
@@ -86,106 +91,159 @@ func tlsVerdictOf(m map[string]string) tlsVerdict {
 	return v
 }
 
+// tlsInvariantCombinations is how many findings the values above make: 18 names x 4 families x
+// 2 types x 9 versions x 15 cipher lists x (5 facts + 2 protocol names + 2 primitives).
+const tlsInvariantCombinations = 174960
+
+// tlsInvariantPart checks the findings of one algorithmName. Parts run in parallel, so each has
+// its own counters and its own cache.
+type tlsInvariantPart struct {
+	t                        *testing.T
+	alone                    map[aloneEntry]aloneReading
+	combinations, violations int
+}
+
+// report counts a violation, and prints the first 20 of each part.
+func (p *tlsInvariantPart) report(format string, args ...any) {
+	p.t.Helper()
+	p.violations++
+	if p.violations <= 20 {
+		p.t.Errorf(format, args...)
+	}
+}
+
 // No TLS finding reads better, on either axis, than its worst entry read alone (an entry naming
 // no key exchange bounds PQC only when none is stated), and Classify and AssetFromMetadata agree.
 func TestTLSWorstPartBoundsEveryResult(t *testing.T) {
-	alone := map[string]tlsVerdict{}
+	t.Parallel()
+	name := tlsInvariantValues[0]
+	parts := make([]tlsInvariantPart, len(name.values))
+	t.Run("parts", func(t *testing.T) { // returns when every parallel part has finished
+		for i, v := range name.values {
+			t.Run(cmp.Or(v, "no name"), func(t *testing.T) {
+				t.Parallel()
+				p := &parts[i]
+				p.t, p.alone = t, map[aloneEntry]aloneReading{}
+				p.walk(map[string]string{name.field: v}, 1)
+			})
+		}
+	})
 	combinations, violations := 0, 0
-	report := func(format string, args ...any) {
-		violations++
-		if violations <= 20 {
-			t.Errorf(format, args...)
-		}
+	for i := range parts {
+		combinations += parts[i].combinations
+		violations += parts[i].violations
 	}
-	m := map[string]string{}
-	var walk func(i int)
-	walk = func(i int) {
-		if i < len(tlsInvariantValues) {
-			for _, v := range tlsInvariantValues[i].values {
-				m[tlsInvariantValues[i].field] = v
-				walk(i + 1)
-			}
-			return
-		}
-		for _, facts := range tlsInvariantFacts {
-			// Facts, protocolName and algorithmPrimitive vary one at a time, to bound the run.
-			if len(facts) > 0 && (m["algorithmPrimitive"] != "" || m["protocolName"] != "") ||
-				m["protocolName"] != "" && m["algorithmPrimitive"] != "" {
-				continue
-			}
-			combinations++
-			finding := maps.Clone(facts)
-			for k, v := range m {
-				if v != "" {
-					finding[k] = v
-				}
-			}
-			checkInvariant(t, finding, alone, report)
-		}
+	if combinations != tlsInvariantCombinations {
+		t.Errorf("%d combinations; want %d", combinations, tlsInvariantCombinations)
 	}
-	walk(0)
 	for _, a := range tlsInvariantAnchors {
 		if got := tlsVerdictOf(a.finding); got != a.want {
-			report("%v: %+v; want %+v", a.finding, got, a.want)
+			violations++
+			t.Errorf("%v: %+v; want %+v", a.finding, got, a.want)
 		}
 	}
 	t.Logf("%d combinations, %d violations", combinations, violations)
 }
 
-// checkInvariant checks one finding against each of its entries read alone.
-func checkInvariant(t *testing.T, finding map[string]string, alone map[string]tlsVerdict, report func(string, ...any)) {
-	t.Helper()
-	got := checkFinding(t, finding, report)
+// walk gives m every value of the fields from the i-th on, and checks each finding.
+func (p *tlsInvariantPart) walk(m map[string]string, i int) {
+	if i < len(tlsInvariantValues) {
+		for _, v := range tlsInvariantValues[i].values {
+			m[tlsInvariantValues[i].field] = v
+			p.walk(m, i+1)
+		}
+		return
+	}
+	for _, facts := range tlsInvariantFacts {
+		// Facts, protocolName and algorithmPrimitive vary one at a time, to bound the run.
+		if len(facts) > 0 && (m["algorithmPrimitive"] != "" || m["protocolName"] != "") ||
+			m["protocolName"] != "" && m["algorithmPrimitive"] != "" {
+			continue
+		}
+		p.combinations++
+		finding := maps.Clone(facts)
+		for k, v := range m {
+			if v != "" {
+				finding[k] = v
+			}
+		}
+		p.check(finding)
+	}
+}
+
+// check checks one finding against each of its entries read alone.
+func (p *tlsInvariantPart) check(finding map[string]string) {
+	got := checkFinding(finding, p.report)
 	if !isTLSFinding(finding) {
 		return
 	}
 	stated := slices.ContainsFunc(readTLS(finding), func(p tlsPart) bool { s, _ := p.keyExchange(); return s })
 	for _, field := range tlsInvariantFields {
 		for _, entry := range fieldEntries(field, finding[field]) {
-			bare := md("protocolType", cmp.Or(finding["protocolType"], "tls"), "protocolName", finding["protocolName"], field, entry, "algorithmPrimitive", finding["algorithmPrimitive"])
-			one := maps.Clone(bare)
-			for _, k := range []string{"keyLength", "curve", "classicalAlgorithm"} {
-				one[k] = finding[k]
+			bare := aloneEntry{
+				field: field, entry: entry, protocolType: cmp.Or(finding["protocolType"], "tls"),
+				protocolName: finding["protocolName"], primitive: finding["algorithmPrimitive"],
 			}
-			maps.DeleteFunc(one, func(_, v string) bool { return v == "" })
-			maps.DeleteFunc(bare, func(_, v string) bool { return v == "" })
-			part, bareVerdict := verdictOnce(alone, one), verdictOnce(alone, bare)
-			if strings.HasPrefix(entry, "!") || strings.HasPrefix(entry, "-") || mustTLS().protocolTypes[normalize(entry)] {
-				continue // switched off, or the protocol's own name: no algorithm in use
+			one := bare
+			one.keyLength, one.curve, one.classicalAlgorithm = finding["keyLength"], finding["curve"], finding["classicalAlgorithm"]
+			// Both are read before the switched-off entries are left out: no entry may panic alone.
+			part, bareReading := p.readAlone(&one), p.readAlone(&bare)
+			if part.noAlgorithm {
+				continue
 			}
-			namesNone := slices.ContainsFunc(readTLS(one), func(p tlsPart) bool { _, n := p.keyExchange(); return n })
-			if pqcRank[got.pqc] > pqcRank[part.pqc] && (!namesNone || !stated) {
-				report("%v: PQC %s, more favorable than %s=%q alone (%s)", finding, got.pqc, field, entry, part.pqc)
+			if pqcRank[got.pqc] > pqcRank[part.pqc] && (!part.namesNone || !stated) {
+				p.report("%v: PQC %s, more favorable than %s=%q alone (%s)", finding, got.pqc, field, entry, part.pqc)
 			}
 			// A finding missing a size or curve is bounded by the entry read without them.
 			bound := part.classical
 			if got.classical == ClassicalUnassessed && got.lacksFact {
-				bound = bareVerdict.classical
+				bound = bareReading.classical
 			}
 			if classicalRank[got.classical] < classicalRank[bound] {
-				report("%v: classical %s, more favorable than %s=%q alone (%s)", finding, got.classical, field, entry, part.classical)
+				p.report("%v: classical %s, more favorable than %s=%q alone (%s)", finding, got.classical, field, entry, part.classical)
 			}
 			if part.identity && !got.identity {
-				report("%v: %s=%q spells nothing known, and Missing lacks identity", finding, field, entry)
+				p.report("%v: %s=%q spells nothing known, and Missing lacks identity", finding, field, entry)
 			}
 		}
 	}
 }
 
-func verdictOnce(cache map[string]tlsVerdict, m map[string]string) tlsVerdict {
-	key := fmt.Sprint(m)
-	v, seen := cache[key]
+// aloneEntry is one entry of a field and every other field it is read with.
+type aloneEntry struct {
+	field, entry, protocolType, protocolName, primitive string
+	keyLength, curve, classicalAlgorithm                string
+}
+
+// aloneReading is what an entry gives when read alone.
+type aloneReading struct {
+	tlsVerdict
+	// noAlgorithm is an entry switched off, or the protocol's own name: no algorithm in use.
+	noAlgorithm bool
+	// namesNone is an entry that names no key exchange.
+	namesNone bool
+}
+
+// readAlone reads an entry alone, once per part.
+func (p *tlsInvariantPart) readAlone(e *aloneEntry) aloneReading {
+	r, seen := p.alone[*e]
 	if !seen {
-		v = tlsVerdictOf(m)
-		cache[key] = v
+		m := md("protocolType", e.protocolType, "protocolName", e.protocolName, e.field, e.entry, "algorithmPrimitive", e.primitive,
+			"keyLength", e.keyLength, "curve", e.curve, "classicalAlgorithm", e.classicalAlgorithm)
+		maps.DeleteFunc(m, func(_, v string) bool { return v == "" })
+		r = aloneReading{
+			tlsVerdict:  tlsVerdictOf(m),
+			noAlgorithm: strings.HasPrefix(e.entry, "!") || strings.HasPrefix(e.entry, "-") || mustTLS().protocolTypes[normalize(e.entry)],
+			namesNone:   slices.ContainsFunc(readTLS(m), func(p tlsPart) bool { _, n := p.keyExchange(); return n }),
+		}
+		p.alone[*e] = r
 	}
-	return v
+	return r
 }
 
 // checkFinding runs every entry point on one finding and checks that
 // Classify and AssetFromMetadata agree.
-func checkFinding(t *testing.T, m map[string]string, report func(string, ...any)) tlsVerdict {
-	t.Helper()
+func checkFinding(m map[string]string, report func(string, ...any)) tlsVerdict {
 	f, ok := Classify(m)
 	a, assessed := AssetFromMetadata(m)
 	switch {
@@ -209,5 +267,5 @@ func checkFinding(t *testing.T, m map[string]string, report func(string, ...any)
 			}
 		}
 	}
-	return tlsVerdictOf(m)
+	return tlsVerdictBeside(m, status)
 }

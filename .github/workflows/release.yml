@@ -37,6 +37,11 @@ jobs:
       - name: Test
         run: go test ./...
 
+      # Stale entries are counted in the summary of the run and do not stop a release.
+      - name: Age of the library entries
+        continue-on-error: true
+        run: .github/scripts/library-age.sh
+
       - name: Release notes
         # Stop at the next release heading or at the link references, not at any line starting with "[".
         run: |

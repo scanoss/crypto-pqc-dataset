@@ -77,6 +77,7 @@ func curvesNamed(name string) []string {
 // itself names exactly that one curve, outside any hybrid spelling: a
 // neighboring hybrid never lends its curve, and two curves are no curve.
 func TestNoECApprovalOnABorrowedOrAmbiguousCurve(t *testing.T) {
+	t.Parallel()
 	names := append(testNames(t, "testdata/classify-v1.4.0.tsv"), testNames(t, "testdata/curve-neighbours.txt")...)
 	ec := map[string]bool{"ECDSA": true, "ECDH": true, "EC": true, "EdDSA": true}
 	for _, name := range names {

@@ -23,7 +23,9 @@ You need Go 1.26 or later and [golangci-lint](https://golangci-lint.run/) v2.
 ```sh
 git clone https://github.com/<your-user>/crypto-pqc-dataset.git
 cd crypto-pqc-dataset
-go test -race ./...
+go test ./...
+go test -race -count=1 -run '^TestConcurrent' .
+go vet ./...
 golangci-lint run
 ```
 
@@ -59,12 +61,18 @@ Unassessed is not a status a row can declare: a family that is not known stays o
 Every change comes with a test. For data, add the spelling and the expected family or status to the
 table tests in the `*_test.go` files. For a bug, add a test that fails before the fix.
 
+Every function is safe for concurrent use. A new exported function, or a new value loaded on first
+use, needs a line in `entryPoints` in `concurrent_test.go`, where several goroutines call it at once
+under the race detector. A race in a branch takes an input that reaches it, in
+`TestConcurrentClassification`. The whole suite also runs under the detector every night, but few of
+its tests make calls at once: do not count on it for a race these tests miss.
+
 ## Pull requests
 
 1. Branch from `main` and keep the change focused on one thing.
 2. Add an entry under `[Unreleased]` in [`CHANGELOG.md`](CHANGELOG.md), in the
    [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) format.
-3. Make sure `go test -race ./...` and `golangci-lint run` pass; CI runs both.
+3. Make sure the commands of [Getting started](#getting-started) pass; CI runs them all.
 4. Open the pull request against `main`, describing what changed and why, with the sources for any
    data change.
 

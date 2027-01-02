@@ -139,6 +139,7 @@ var genCurveSizes = map[string][]int{
 // exactly when every fact can be the algorithm's own and they agree, it is then
 // the catalog's, and the algorithm cited is always the one stated.
 func TestGeneratedFactsOfOneAlgorithm(t *testing.T) {
+	t.Parallel()
 	dates := curveDates(t)
 	cases := 0
 	for _, alg := range slices.Concat(genEC, genOther) {
@@ -279,6 +280,7 @@ var genFacts = []map[string]string{
 // Every list of up to three entries has one date, whatever their order and
 // field, and no added entry or fact makes a certain date later or gone.
 func TestGeneratedLists(t *testing.T) {
+	t.Parallel()
 	cases := 0
 	read := func(m map[string]string) (dated, bool) {
 		cases++

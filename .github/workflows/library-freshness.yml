@@ -1,0 +1,47 @@
+name: Library freshness
+
+# A planned or none entry of libraries.yaml is researched again after three months. Entries age
+# without a commit, so this runs on a schedule and not on every pull request; a pull request answers
+# only for the entries it changes (see ci.yml).
+on:
+  schedule:
+    - cron: "43 6 * * 1"
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  freshness:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      stale: ${{ steps.age.outputs.stale }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Go
+        uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: go.mod
+
+      - name: Every entry is current
+        id: age
+        run: .github/scripts/library-age.sh
+
+  # The run stays red; the issue is what reaches the maintainers.
+  report:
+    needs: freshness
+    if: failure()
+    permissions:
+      issues: write
+    uses: ./.github/workflows/report-failure.yml
+    with:
+      id: ${{ needs.freshness.outputs.stale && 'libraries-stale' || 'libraries-check' }}
+      title: ${{ needs.freshness.outputs.stale && 'libraries.yaml has entries older than three months' || 'The weekly check of libraries.yaml does not work' }}
+      body: >-
+        ${{ needs.freshness.outputs.stale
+        && format('{0} The run lists them: research each one again and update its `checked_at`.', needs.freshness.outputs.stale)
+        || 'The run failed before it could tell the age of the entries.' }}
