@@ -1598,6 +1598,36 @@
         {"algorithmName":"RSA-X9.31-SHA-256","algorithmPrimitive":"signature","assetType":"algorithm"},
         {"algorithmName":"RSA-X9.31-SHA-512","algorithmPrimitive":"signature","operation":"sign","assetType":"algorithm"}
       ]
+    },
+    {
+      "class": "rsa-captured-large", "reason": "The argument that sets the key size is the number of bits, 2048 or more.",
+      "expected": {"dated": true, "status": "approved", "deprecated_after": 2028, "disallowed_after": 2032, "priority_year": 2028},
+      "metadata": [
+        {"algorithmName":"RSA","algorithmPrimitive":"pke","keyLengthCapture":"2048","operation":"keygen","assetType":"algorithm","algorithmParameterSetIdentifier":"2048"},
+        {"algorithmName":"RSA","algorithmPrimitive":"pke","keyLengthCapture":"2048","operation":"keygen","assetType":"algorithm"},
+        {"algorithmName":"RSA","algorithmPrimitive":"pke","keyLengthCapture":"3072","operation":"keygen","assetType":"algorithm","algorithmParameterSetIdentifier":"3072"},
+        {"algorithmName":"RSA","algorithmPrimitive":"pke","keyLengthCapture":"3072","operation":"keygen","assetType":"algorithm"},
+        {"algorithmName":"RSA","algorithmPrimitive":"pke","keyLengthCapture":"4096","operation":"keygen","assetType":"algorithm","algorithmParameterSetIdentifier":"4096"},
+        {"algorithmName":"RSA","algorithmPrimitive":"pke","keyLengthCapture":"2048","operation":"keygen","assetType":"algorithm","algorithmParameterSetIdentifier":"2048","keyLength":"2048"}
+      ]
+    },
+    {
+      "class": "rsa-captured-small", "reason": "The argument that sets the key size is the number of bits, under 2048.",
+      "expected": {"dated": true, "status": "disallowed", "already_disallowed": true, "priority_year": 2030},
+      "metadata": [
+        {"algorithmName":"RSA","algorithmPrimitive":"pke","keyLengthCapture":"1024","operation":"keygen","assetType":"algorithm","algorithmParameterSetIdentifier":"1024"},
+        {"algorithmName":"RSA","algorithmPrimitive":"pke","keyLengthCapture":"1024","operation":"keygen","assetType":"algorithm"}
+      ]
+    },
+    {
+      "class": "rsa-captured-text", "reason": "The captured argument is source text that states no number.",
+      "expected": {"dated": true, "status": "approved", "deprecated_after": 2028, "disallowed_after": 2032, "inferred": true, "missing": ["key_bits"], "priority_year": 2028},
+      "metadata": [
+        {"algorithmName":"RSA","algorithmPrimitive":"pke","keyLengthCapture":"bits","operation":"keygen","assetType":"algorithm"},
+        {"algorithmName":"RSA","algorithmPrimitive":"pke","keyLengthCapture":"key_size","operation":"keygen","assetType":"algorithm"},
+        {"algorithmName":"RSA","algorithmPrimitive":"pke","keyLengthCapture":"*rsaBits","operation":"keygen","assetType":"algorithm"},
+        {"algorithmName":"RSA","algorithmPrimitive":"pke","keyLengthCapture":"int(options[\"bits\"])","operation":"keygen","assetType":"algorithm"}
+      ]
     }
   ]
 }

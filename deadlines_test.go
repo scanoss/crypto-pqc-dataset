@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"maps"
 	"os"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -426,6 +427,104 @@ func TestNISTDeadlineOfConflictsAndSchemes(t *testing.T) {
 		{"a signature beside a KEM hybrid", md("algorithmFamily", "ECDSA", "algorithmName", "X25519MLKEM768"), inferred(now2027, FactCurve)},
 	} {
 		t.Run(tt.name, func(t *testing.T) { checkDated(t, tt.metadata, tt.want) })
+	}
+}
+
+// keyLengthCapture holds the source text of the argument that sets a key's
+// size. It counts only as 1024 bits or more of a finding that is RSA alone.
+func TestNISTDeadlineOfCapturedSizes(t *testing.T) {
+	captured := func(text string, more ...string) map[string]string {
+		m := md("algorithmName", "RSA", "algorithmPrimitive", "pke", "operation", "keygen", "keyLengthCapture", text)
+		maps.Copy(m, md(more...))
+		return m
+	}
+	unknown := inferred(from2028, FactKeyBits)
+	for _, tt := range []struct {
+		name     string
+		metadata map[string]string
+		want     dated
+	}{
+		{"1024", captured("1024"), already},
+		{"2048", captured("2048"), from2028},
+		{"3072", captured("3072"), from2028},
+		{"no operation", captured("1024", "operation", ""), already},
+		{"a PSS key", captured("1024", "algorithmFamily", "RSASSA-PSS", "algorithmName", "RSA-PSS", "algorithmPrimitive", "signature"), already},
+		{"the same parameter set", captured("1024", "algorithmParameterSetIdentifier", "1024"), already},
+		{"a private key", captured("1024", "materialType", "private-key"), already},
+
+		// Anything but a plain number of bits says nothing.
+		{"a variable", captured("bits"), unknown},
+		{"a product", captured("2 * 1024"), unknown},
+		{"an unresolved capture", captured("$BITS"), unknown},
+		{"a list", captured("1024,2048"), unknown},
+		{"a leading zero", captured("01024"), unknown},
+		{"a sign", captured("+1024"), unknown},
+		{"a space", captured("1024 "), unknown},
+		{"the bytes of a 2048-bit key", captured("256"), unknown},
+		{"the bytes of a 4096-bit key", captured("512"), unknown},
+		{"below 1024", captured("1016"), unknown},
+		{"1023", captured("1023"), unknown},
+		{"2049", captured("2049"), unknown},
+		{"a variable beside a size", captured("bits", "keyLength", "1024"), already},
+
+		// Two sizes that disagree: the earliest date, inferred.
+		{"the same size twice", captured("2048", "keyLength", "2048"), from2028},
+		{"a smaller keyLength", captured("2048", "keyLength", "1024"), inferred(already, FactKeyBits)},
+		{"a larger keyLength", captured("1024", "keyLength", "2048"), inferred(already, FactKeyBits)},
+		{"two sizes of one schedule", captured("3072", "keyLength", "2048"), unknown},
+		{"another materialSize", captured("1024", "materialSize", "4096"), inferred(already, FactKeyBits)},
+		{"another size in the name", captured("1024", "algorithmName", "RSA-2048"), inferred(already, FactKeyBits)},
+	} {
+		t.Run(tt.name, func(t *testing.T) { checkDated(t, tt.metadata, tt.want) })
+	}
+}
+
+// On anything but a finding that is RSA alone, the captured number changes nothing.
+func TestCapturedSizeOfOtherFindings(t *testing.T) {
+	for _, tt := range []struct {
+		size     string
+		metadata map[string]string
+	}{
+		{"384", md("algorithmName", "ECDSA", "algorithmPrimitive", "signature")},
+		{"521", md("algorithmName", "ECDH", "algorithmPrimitive", "key-agree")},
+		{"1024", md("algorithmName", "DH", "algorithmPrimitive", "pke")},
+		{"2048", md("algorithmName", "DSA", "algorithmPrimitive", "signature")},
+		{"512", md("algorithmFamily", "RSA", "algorithmName", "SHA512", "algorithmPrimitive", "hash")},
+		{"1024", md("algorithmFamily", "RSA", "algorithmName", "SHA512", "algorithmPrimitive", "pke")},
+		{"1024", md("algorithmFamily", "RSA", "algorithmPrimitive", "hash")},
+		{"1024", md("algorithmFamily", "RSA")},
+		{"1024", md("algorithmName", "RSA", "algorithmPrimitive", "pke", "operation", "digest")},
+		{"1024", md("algorithmName", "RSA", "algorithmPrimitive", "signature", "materialType", "signature")},
+		{"1024", md("algorithmFamily", "RSA", "algorithmName", "RSA+ML-KEM-1024", "algorithmPrimitive", "pke")},
+		{"1024", md("algorithmName", "RSA/EC", "algorithmPrimitive", "pke")},
+		{"1024", md("algorithmName", "RSA/ECDSA", "algorithmPrimitive", "signature")},
+		{"1024", md("algorithmName", "RSA,DH", "algorithmPrimitive", "pke")},
+		{"1024", md("algorithmName", "RSA-FOO", "algorithmPrimitive", "pke")},
+		{"1024", md("algorithmFamily", "RSA", "materialAlgorithm", "AES", "algorithmPrimitive", "pke")},
+		{"1024", md("algorithmName", "RSA", "algorithmPrimitive", "pke", "ellipticCurve", "P-256")},
+		{"1024", md("algorithmName", "RSA", "algorithmPrimitive", "pke", "classicalAlgorithm", "X25519")},
+		{"1024", md("algorithmName", "RSA", "algorithmPrimitive", "pke", "algorithmParameterSetIdentifier", "ffdhe2048")},
+		{"1024", md("algorithmName", "RSA", "algorithmPrimitive", "pke", "algorithmParameterSetIdentifier", "2048")},
+		{"1024", md("signatureAlgorithm", "RSA", "algorithmPrimitive", "signature")},
+		{"1024", md("algorithmName", "RSA", "algorithmPrimitive", "pke", "signatureAlgorithm", "RSA")},
+		{"1024", md("protocolType", "tls", "algorithmName", "RSA", "algorithmPrimitive", "pke", "protocolCipherSuites", "ECDHE-RSA-AES128-GCM-SHA256")},
+	} {
+		with := maps.Clone(tt.metadata)
+		with["keyLengthCapture"] = tt.size
+		a, _ := AssetFromMetadata(tt.metadata)
+		b, _ := AssetFromMetadata(with)
+		if got, want := DeadlinesOf(b), DeadlinesOf(a); !reflect.DeepEqual(got, want) {
+			t.Errorf("%v: got %+v, want %+v", with, got, want)
+		}
+		if len(a.Parts) != len(b.Parts) {
+			t.Errorf("%v: %d parts, want %d", with, len(b.Parts), len(a.Parts))
+			continue
+		}
+		for i := range a.Parts {
+			if got, want := DeadlinesOf(b.Parts[i]), DeadlinesOf(a.Parts[i]); !reflect.DeepEqual(got, want) {
+				t.Errorf("%v: part %s: got %+v, want %+v", with, a.Parts[i].Family.Name, got, want)
+			}
+		}
 	}
 }
 
