@@ -192,7 +192,7 @@ func (s *sample) add(a atom) {
 	s.junk = s.junk || a.junk
 }
 
-func pick[T any](r *rand.Rand, pool []T) T { return pool[r.IntN(len(pool))] }
+func pick[T any](r *sampler, pool []T) T { return pool[r.IntN(len(pool))] }
 
 // words splits a spelling on everything but ASCII letters and digits.
 func words(s string) []string {
@@ -230,15 +230,35 @@ func glues(a, b atom) bool {
 	return false
 }
 
+// sampler draws samples from one random sequence. It remembers what glues
+// answers: the samples ask it about the same few atoms many times.
+type sampler struct {
+	*rand.Rand
+	glued map[gluedAtoms]bool
+}
+
+// gluedAtoms is everything glues reads: both texts and the algorithms of the first.
+type gluedAtoms struct{ left, algs, right string }
+
+func (r *sampler) glues(a, b atom) bool {
+	key := gluedAtoms{a.text, strings.Join(a.algs, "\x00"), b.text}
+	g, seen := r.glued[key]
+	if !seen {
+		g = glues(a, b)
+		r.glued[key] = g
+	}
+	return g
+}
+
 // spell joins one to three atoms with random separators, and sometimes
 // swaps the dashes inside an atom for one. Atoms that would glue into
 // another spelling are not put side by side.
-func spell(r *rand.Rand, s *sample, pool []atom) string {
+func spell(r *sampler, s *sample, pool []atom) string {
 	var b strings.Builder
 	var previous atom
 	for i := range 1 + r.IntN(3)*r.IntN(2) {
 		a := pick(r, pool)
-		for i > 0 && glues(previous, a) {
+		for i > 0 && r.glues(previous, a) {
 			a = pick(r, pool)
 		}
 		previous = a
@@ -260,7 +280,7 @@ func spell(r *rand.Rand, s *sample, pool []atom) string {
 	return b.String()
 }
 
-func randomSample(r *rand.Rand) sample {
+func randomSample(r *sampler) sample {
 	s := sample{metadata: map[string]string{}}
 	field := func(key string, pool []atom, odds int) {
 		if r.IntN(odds) == 0 {
@@ -406,13 +426,52 @@ func needs(p *profile, f Family) (curve, bits, param bool) {
 // unknown words, curves and sizes that contradict, sizes that are no bare
 // integer, and a certificate's or a signature's algorithm.
 func TestNoApprovalWithoutOneOwnFact(t *testing.T) {
-	const samples = 90000
-	r := rand.New(rand.NewPCG(4956, 2026))
+	t.Parallel()
+	const samples, batches = 90000, 20
+	// One sequence makes every sample, in order, whatever the number of batches: only the checks
+	// run in parallel.
+	r := &sampler{rand.New(rand.NewPCG(4956, 2026)), map[gluedAtoms]bool{}}
+	all := make([]sample, samples)
+	for i := range all {
+		all[i] = randomSample(r)
+	}
+	var checked, approved [batches]int
+	var unbacked [batches][]string
+	t.Run("batches", func(t *testing.T) { // returns when every parallel batch has finished
+		for i := range batches {
+			t.Run(strconv.Itoa(i), func(t *testing.T) {
+				t.Parallel()
+				batch := all[i*samples/batches : (i+1)*samples/batches]
+				approved[i], unbacked[i] = unbackedApprovals(batch)
+				checked[i] = len(batch)
+			})
+		}
+	})
+	total, approvals, failures := 0, 0, slices.Concat(unbacked[:]...)
+	for i, n := range approved {
+		total += checked[i]
+		approvals += n
+	}
+	if total != samples {
+		t.Errorf("checked %d samples; want %d", total, samples)
+	}
+	if approvals < 500 {
+		t.Fatalf("only %d approvals in %d samples, so the property says little", approvals, samples)
+	}
+	for _, f := range failures[:min(len(failures), 25)] {
+		t.Error(f)
+	}
+	if len(failures) > 0 {
+		t.Errorf("%d approvals of %d are not backed by one consistent fact set (%d samples)", len(failures), approvals, samples)
+	}
+}
+
+// unbackedApprovals counts the approvals the profiles give the samples, and
+// describes each one the sample's own fields do not back.
+func unbackedApprovals(samples []sample) (approvals int, failures []string) {
 	ps := mustProfiles()
-	var failures []string
-	approvals := 0
-	for range samples {
-		s := randomSample(r)
+	for i := range samples {
+		s := &samples[i]
 		a, ok := AssetFromMetadata(s.metadata)
 		if !ok {
 			continue
@@ -423,7 +482,7 @@ func TestNoApprovalWithoutOneOwnFact(t *testing.T) {
 			}
 			approvals++
 			p := &ps[slices.IndexFunc(ps, func(p profile) bool { return p.ID == v.Profile })]
-			problem := oneFactSet(&s)
+			problem := oneFactSet(s)
 			needCurve, needBits, needParam := needs(p, a.Family)
 			switch {
 			case problem != "":
@@ -439,15 +498,7 @@ func TestNoApprovalWithoutOneOwnFact(t *testing.T) {
 			}
 		}
 	}
-	if approvals < 500 {
-		t.Fatalf("only %d approvals in %d samples, so the property says little", approvals, samples)
-	}
-	for _, f := range failures[:min(len(failures), 25)] {
-		t.Error(f)
-	}
-	if len(failures) > 0 {
-		t.Errorf("%d approvals of %d are not backed by one consistent fact set (%d samples)", len(failures), approvals, samples)
-	}
+	return approvals, failures
 }
 
 // Each shape verify round 7 found approved, and its neighbors. A name with
