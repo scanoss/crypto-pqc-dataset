@@ -8,6 +8,23 @@ The dataset version is the module tag (`vX.Y.Z`) and is exposed by `Version()`.
 
 ## [Unreleased]
 
+## [1.9.1] - 2027-01-02
+
+Only RSA findings with a captured key size (`keyLengthCapture`) change. All other results are the same
+as in 1.9.0.
+
+**Results you stored with 1.9.0 keep the old dates until they are computed again.** They are refreshed
+only when the dataset version goes up, so move to 1.9.1 and recompute what was stored with a lower
+`Version()`. The stored metadata is enough; no new scan is needed.
+
+### Fixed
+
+- `NISTDeadline`, `DeadlinesOf` and `MigrationPriority` with `Finding.Asset` read an RSA key size stated
+  only in `keyLengthCapture`. RSA 1024 is now `disallowed`; it was `approved` until 2028, inferred. RSA
+  2048, 3072 and 4096 keep their years and are no longer inferred. Only a plain number counts, 1024 or
+  more and a multiple of 8, on a finding that is RSA and nothing else. Other sizes, such as 512 or
+  2049, other text and other algorithms give the same dates as before.
+
 ## [1.9.0] - 2027-01-01
 
 On December 30, 2026 NIST replaced the 2030 and 2035 dates of IR 8547 with
@@ -283,7 +300,8 @@ without `Finding.Asset`. For the new dates, build the asset with `AssetFromMetad
   families.
 - `Classify` also reads a certificate's `certificateAlgorithm` and `signatureAlgorithm`.
 
-[Unreleased]: https://github.com/scanoss/crypto-pqc-dataset/compare/v1.9.0...HEAD
+[Unreleased]: https://github.com/scanoss/crypto-pqc-dataset/compare/v1.9.1...HEAD
+[1.9.1]: https://github.com/scanoss/crypto-pqc-dataset/compare/v1.9.0...v1.9.1
 [1.9.0]: https://github.com/scanoss/crypto-pqc-dataset/compare/v1.8.0...v1.9.0
 [1.8.0]: https://github.com/scanoss/crypto-pqc-dataset/compare/v1.7.0...v1.8.0
 [1.7.0]: https://github.com/scanoss/crypto-pqc-dataset/compare/v1.6.0...v1.7.0
