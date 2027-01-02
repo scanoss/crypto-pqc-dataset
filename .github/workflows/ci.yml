@@ -24,7 +24,15 @@ jobs:
           go-version-file: go.mod
 
       - name: Test
-        run: go test -race ./...
+        run: go test ./...
+
+      # A process of its own: a value the suite has already loaded would hide the race in its load.
+      # race.yml runs the whole suite under the detector every night.
+      - name: Concurrent use under the race detector
+        run: >-
+          .github/scripts/require-tests.sh
+          "TestConcurrentColdStart TestConcurrentClassification TestConcurrentEntryPointsAreAllListed"
+          go test -race -count=1 -v -run '^TestConcurrent' .
 
       - name: go vet
         run: go vet ./...
