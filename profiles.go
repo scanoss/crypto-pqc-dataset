@@ -184,6 +184,7 @@ func partsOf(metadata map[string]string, f Family, curves []string) []Asset {
 	for _, key := range familySources {
 		delete(shared, key)
 	}
+	delete(shared, "keyLengthCapture") // read only on a finding of one algorithm
 	var parts []Asset
 	for _, key := range ownNames {
 		algorithms := algorithmsIn(metadata[key])
