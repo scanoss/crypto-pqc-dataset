@@ -18,6 +18,7 @@ func corpusNames(t *testing.T) []string {
 // Over every corpus name the assessment is well formed: cited when broken or deprecated, and
 // naming a family or suite property whenever ok and no word is unknown.
 func TestClassicalAssessmentShape(t *testing.T) {
+	t.Parallel()
 	statuses := map[ClassicalStatus]bool{ClassicalBroken: true, ClassicalDeprecated: true, ClassicalAcceptable: true, ClassicalUnassessed: true}
 	for _, name := range corpusNames(t) {
 		m := map[string]string{"algorithmName": name}
@@ -44,6 +45,7 @@ func TestClassicalAssessmentShape(t *testing.T) {
 // A broken algorithm is never hidden: whatever else a finding names, an own
 // field that names MD5 makes it broken.
 func TestClassicalBrokenPartIsNeverHidden(t *testing.T) {
+	t.Parallel()
 	for _, name := range corpusNames(t) {
 		if _, ok := Classify(map[string]string{"algorithmName": name}); !ok {
 			continue
@@ -58,6 +60,7 @@ func TestClassicalBrokenPartIsNeverHidden(t *testing.T) {
 // No key size, no acceptable RSA; a key below 2048 bits makes an RSA name at
 // least deprecated unless the name disagrees with it.
 func TestClassicalRSANeedsItsKeySize(t *testing.T) {
+	t.Parallel()
 	for _, name := range corpusNames(t) {
 		f, ok := Classify(map[string]string{"algorithmName": name})
 		if !ok || f.Name != "RSA" {
@@ -75,6 +78,7 @@ func TestClassicalRSANeedsItsKeySize(t *testing.T) {
 
 // An acceptable elliptic-curve finding states a curve of 224 bits or more.
 func TestClassicalECAcceptableOnlyOnAKnownCurve(t *testing.T) {
+	t.Parallel()
 	ec := map[string]bool{"ECDSA": true, "ECDH": true, "EC": true, "MQV": true, "ECIES": true, "Schnorr": true}
 	for _, name := range corpusNames(t) {
 		m := map[string]string{"algorithmName": name}
